@@ -1,419 +1,605 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="light dark">
 <title>UE 源码研究笔记</title>
+<script>
+/* 首帧前应用已保存的主题;没保存过就跟随系统深浅色 */
+(function () {
+  try {
+    var t = localStorage.getItem('uer-theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+})();
+</script>
 <style>
 /* ============================================================
-   UE 源码研究笔记 · 单文件静态博客
+   UE 源码研究笔记 · 单文件静态页
    无框架 / 无依赖 / file:// 直接打开
+   配色:浅色为暖纸色底 + 墨色字,深色保持石墨;彩色只留给线程(游戏线程 / TaskGraph / 渲染线程 / RHI / 逻辑)
+   字体:Bahnschrift 标题与编号 · Segoe UI + Noto Sans SC 正文 · Georgia + Noto Serif SC 导语 · Cascadia Mono 符号与路径
    ============================================================ */
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Cascadia Code", Consolas, "JetBrains Mono", Menlo, monospace;
+  color-scheme: light;
+  --font-display: Bahnschrift, "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "Noto Sans SC", "Microsoft YaHei", monospace;
+  --font-serif: Georgia, "Noto Serif SC", SimSun, "Songti SC", serif;
+  --head-h: 56px;
 
-  --bg: #0c0e13;
-  --bg-soft: #11141b;
-  --card: #141924;
-  --card-hover: #171d2a;
-  --border: #222938;
-  --border-2: #303a4d;
-  --text: #d7deea;
-  --text-2: #93a0b4;
-  --text-3: #67728a;
-  --accent: #6fb1ff;
-  --accent-dim: rgba(111, 177, 255, .14);
-  --accent-2: #59d6c0;
-  --gold: #e5c07b;
-  --code-bg: #1a2130;
-  --flow-bg: #10141d;
-  --shadow: 0 8px 28px rgba(0, 0, 0, .35);
-  --head-bg: rgba(12, 14, 19, .78);
+  --bg: #f8f4ec;
+  --bg-2: #efe9dc;
+  --panel: #fffdf8;
+  --panel-2: #f5efe3;
+  --line: #e3dace;
+  --line-2: #c9bea8;
+  --ink: #1c1915;
+  --ink-2: #4d463c;
+  --ink-3: #6f675a;
+  --code-bg: #ece5d4;
+  --head-bg: rgba(248, 244, 236, .88);
+  --hover: rgba(28, 25, 21, .05);
+  --sel: rgba(10, 115, 144, .18);
+  --ok: #2a7a3b;
+
+  --gt: #2a7a3b;  --gt-soft: rgba(42, 122, 59, .10);
+  --tg: #6a4dcc;  --tg-soft: rgba(106, 77, 204, .10);
+  --rt: #0a7390;  --rt-soft: rgba(10, 115, 144, .10);
+  --rhi: #b8445c; --rhi-soft: rgba(184, 68, 92, .10);
+  --lg: #955d09;  --lg-soft: rgba(149, 93, 9, .10);
 }
-[data-theme="light"] {
-  --bg: #f6f7fa;
-  --bg-soft: #ffffff;
-  --card: #ffffff;
-  --card-hover: #ffffff;
-  --border: #e5e8ef;
-  --border-2: #ccd3df;
-  --text: #252c38;
-  --text-2: #5a6577;
-  --text-3: #8a93a5;
-  --accent: #0a6cff;
-  --accent-dim: rgba(10, 108, 255, .10);
-  --accent-2: #0e9488;
-  --gold: #a8752c;
-  --code-bg: #f0f3f8;
-  --flow-bg: #f3f5f9;
-  --shadow: 0 8px 24px rgba(25, 35, 60, .10);
-  --head-bg: rgba(246, 247, 250, .82);
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #15130f;
+    --bg-2: #1c1a15;
+    --panel: #1c1a16;
+    --panel-2: #23211b;
+    --line: #2e2b24;
+    --line-2: #433e35;
+    --ink: #f2ede3;
+    --ink-2: #c2bbaa;
+    --ink-3: #958d7d;
+    --code-bg: #26231c;
+    --head-bg: rgba(21, 19, 15, .86);
+    --hover: rgba(242, 237, 227, .06);
+    --sel: rgba(78, 192, 218, .28);
+    --ok: #76c27e;
+    --gt: #76c27e;  --gt-soft: rgba(118, 194, 126, .13);
+    --tg: #a88cf5;  --tg-soft: rgba(168, 140, 245, .14);
+    --rt: #4ec0da;  --rt-soft: rgba(78, 192, 218, .13);
+    --rhi: #e7839a; --rhi-soft: rgba(231, 131, 154, .13);
+    --lg: #dca44e;  --lg-soft: rgba(220, 164, 78, .14);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #15130f;
+  --bg-2: #1c1a15;
+  --panel: #1c1a16;
+  --panel-2: #23211b;
+  --line: #2e2b24;
+  --line-2: #433e35;
+  --ink: #f2ede3;
+  --ink-2: #c2bbaa;
+  --ink-3: #958d7d;
+  --code-bg: #26231c;
+  --head-bg: rgba(21, 19, 15, .86);
+  --hover: rgba(242, 237, 227, .06);
+  --sel: rgba(78, 192, 218, .28);
+  --ok: #76c27e;
+  --gt: #76c27e;  --gt-soft: rgba(118, 194, 126, .13);
+  --tg: #a88cf5;  --tg-soft: rgba(168, 140, 245, .14);
+  --rt: #4ec0da;  --rt-soft: rgba(78, 192, 218, .13);
+  --rhi: #e7839a; --rhi-soft: rgba(231, 131, 154, .13);
+  --lg: #dca44e;  --lg-soft: rgba(220, 164, 78, .14);
 }
 
+/* 线程色:任何元素挂上 th-* 类,内部用 var(--c) / var(--c-soft) 取色 */
+.th-gt  { --c: var(--gt);  --c-soft: var(--gt-soft); }
+.th-tg  { --c: var(--tg);  --c-soft: var(--tg-soft); }
+.th-rt  { --c: var(--rt);  --c-soft: var(--rt-soft); }
+.th-rhi { --c: var(--rhi); --c-soft: var(--rhi-soft); }
+.th-lg  { --c: var(--lg);  --c-soft: var(--lg-soft); }
+
+/* ---------- 基础 ---------- */
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--text);
+  color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15.5px;
-  line-height: 1.75;
+  line-height: 1.8;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: var(--accent-dim); }
+::selection { background: var(--sel); }
 a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
+b, strong { font-weight: 650; color: var(--ink); }
 code {
   font-family: var(--font-mono);
-  font-size: .86em;
+  font-size: .85em;
+  padding: .1em .38em;
+  border-radius: 4px;
   background: var(--code-bg);
-  border: 1px solid var(--border);
-  padding: 1px 6px;
-  border-radius: 5px;
-  color: var(--accent-2);
-  word-break: break-all;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--ink-3)); transform: translateY(-1px); }
+.dot.plain { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  padding: 0 8px; border-radius: 4px;
+  background: var(--code-bg); color: var(--ink-2);
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.8;
 }
 
-/* ---------- 顶部进度条 ---------- */
+/* ---------- 阅读进度:游戏线程 → TaskGraph → 渲染线程 ---------- */
 #progress {
-  position: fixed; top: 0; left: 0; height: 2px; width: 0;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  z-index: 99; transition: width .1s linear;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100; height: 2px;
+  transform: scaleX(0); transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--gt), var(--tg) 50%, var(--rt));
+  pointer-events: none;
 }
 
-/* ---------- 头部 ---------- */
+/* ---------- 顶栏 ---------- */
 .site-head {
-  position: sticky; top: 0; z-index: 90;
+  position: sticky; top: 0; z-index: 50;
   background: var(--head-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
+  -webkit-backdrop-filter: saturate(1.3) blur(10px);
+  backdrop-filter: saturate(1.3) blur(10px);
+  border-bottom: 1px solid var(--line);
 }
 .head-inner {
-  max-width: 1880px; margin: 0 auto; padding: 0 32px;
-  height: 60px; display: flex; align-items: center; justify-content: space-between;
+  max-width: 1360px; height: var(--head-h); margin: 0 auto; padding: 0 28px;
+  display: flex; align-items: center; gap: 16px;
 }
 .brand {
-  display: flex; align-items: center; gap: 10px;
-  font-weight: 700; font-size: 16.5px; letter-spacing: .3px;
+  display: inline-flex; align-items: center; gap: 12px; white-space: nowrap;
+  font-family: var(--font-display); font-weight: 600; font-size: 16px; letter-spacing: .02em;
 }
-.brand .mark {
-  width: 26px; height: 26px; border-radius: 7px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  display: grid; place-items: center;
-  color: #fff; font-size: 13px; font-weight: 800; font-family: var(--font-mono);
+/* 标志:三段台阶 = 一次调用从游戏线程落到渲染线程 */
+.brand-mark { display: grid; gap: 2px; width: 20px; }
+.brand-mark i { display: block; width: 12px; height: 4px; border-radius: 1px; }
+.brand-mark i:nth-child(1) { background: var(--gt); }
+.brand-mark i:nth-child(2) { background: var(--tg); margin-left: 4px; }
+.brand-mark i:nth-child(3) { background: var(--rt); margin-left: 8px; }
+.head-meta {
+  margin-left: auto; display: flex; align-items: center; gap: 12px;
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink-3);
 }
-.brand b { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
-.head-right { display: flex; align-items: center; gap: 14px; }
-.head-ver {
-  font-family: var(--font-mono); font-size: 12px; color: var(--text-3);
-  border: 1px solid var(--border); padding: 2px 10px; border-radius: 20px;
+.head-meta .ver { padding: 0 9px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--ink-2); line-height: 1.8; }
+.theme-btn {
+  width: 34px; height: 34px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent;
+  color: var(--ink-2); cursor: pointer;
 }
-#themeBtn {
-  width: 34px; height: 34px; border-radius: 9px; cursor: pointer;
-  background: var(--card); color: var(--text-2);
-  border: 1px solid var(--border); font-size: 15px; line-height: 1;
-  transition: all .18s;
-}
-#themeBtn:hover { color: var(--accent); border-color: var(--border-2); transform: translateY(-1px); }
+.theme-btn:hover { color: var(--ink); border-color: var(--line-2); background: var(--hover); }
+.theme-btn svg { width: 16px; height: 16px; }
 
-/* ---------- 布局容器 ---------- */
-.container { max-width: 1880px; margin: 0 auto; padding: 0 32px; }
-
-/* ---------- 左侧文章导航 ---------- */
-.shell { max-width: 1880px; margin: 0 auto; padding: 0 32px; }
-.site-nav { display: none; }
-@media (min-width: 1180px) {
-  .shell { display: grid; grid-template-columns: 235px minmax(0, 1fr); gap: 44px; }
-  .site-nav {
-    display: block; position: sticky; top: 86px; align-self: start;
-    max-height: calc(100vh - 110px); overflow-y: auto; padding: 12px 0 20px;
+/* ---------- 布局:左侧文章树 + 正文 ---------- */
+.shell { max-width: 1360px; margin: 0 auto; padding: 0 28px; }
+.side { display: none; }
+#app { min-width: 0; padding: 40px 0 8px; }
+@media (min-width: 1100px) {
+  .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 56px; }
+  .side {
+    display: block; position: sticky; top: var(--head-h); align-self: start;
+    max-height: calc(100vh - var(--head-h)); overflow-y: auto;
+    padding: 38px 6px 40px 0;
+    scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
   }
 }
-.site-nav::-webkit-scrollbar { width: 6px; }
-.site-nav::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 3px; }
-.nav-home, .nav-item {
-  display: block; padding: 9px 13px; border-radius: 10px; margin-bottom: 3px;
-  color: var(--text-2); font-size: 13.5px; line-height: 1.5;
-  transition: background .15s, color .15s; border: 1px solid transparent;
-}
-.nav-home { font-weight: 600; }
-.nav-home:hover, .nav-item:hover { color: var(--accent); background: var(--card); }
-.nav-home.on, .nav-item.on { color: var(--accent); background: var(--accent-dim); border-color: var(--accent); }
-.nav-item .nav-date { display: block; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); margin-bottom: 1px; }
-.nav-item.on .nav-date { color: var(--accent); opacity: .75; }
-.nav-label {
-  font-size: 11px; color: var(--text-3); letter-spacing: 2.5px;
-  margin: 16px 4px 7px; padding-bottom: 7px; border-bottom: 1px solid var(--border);
-}
-#app { min-height: 70vh; }
-.view { animation: rise .32s ease both; }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-/* ---------- 首页 Hero ---------- */
-.hero { padding: 64px 0 8px; }
+/* ---------- 左侧文章树 ---------- */
+.home-link {
+  display: block; margin-bottom: 22px; padding: 6px 10px; border-radius: 7px;
+  font-size: 13.5px; color: var(--ink-2);
+}
+.home-link:hover { background: var(--hover); color: var(--ink); }
+.home-link.on { background: var(--hover); color: var(--ink); font-weight: 600; }
+.side-label {
+  margin: 0 10px 8px;
+  font-family: var(--font-display); font-size: 11.5px; letter-spacing: .14em; color: var(--ink-3);
+}
+.tree-post { margin-bottom: 2px; }
+.tree-title {
+  display: block; padding: 7px 10px; border-radius: 7px;
+  font-size: 13.5px; line-height: 1.5; color: var(--ink-2);
+}
+.tree-title time {
+  display: block; font-family: var(--font-display); font-size: 11.5px; letter-spacing: .04em;
+  color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.tree-title:hover { background: var(--hover); color: var(--ink); }
+.tree-post.on .tree-title { color: var(--ink); font-weight: 600; }
+.tree-secs { list-style: none; margin: 4px 0 14px 14px; padding: 0 0 0 10px; border-left: 1px solid var(--line); }
+.tree-secs a, .toc-m a {
+  display: flex; align-items: baseline; gap: 9px; padding: 5px 8px; border-radius: 6px;
+  font-size: 12.8px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere;
+}
+.tree-secs a:hover, .toc-m a:hover { color: var(--ink); background: var(--hover); }
+.tree-secs a.on, .toc-m a.on { color: var(--ink); background: var(--c-soft, var(--hover)); }
+
+/* 窄屏:文章内可折叠目录 */
+.toc-m { margin: 28px 0 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.toc-m summary { padding: 10px 16px; cursor: pointer; font-size: 14px; color: var(--ink-2); }
+.toc-m ol { list-style: none; margin: 0; padding: 0 8px 10px; }
+@media (min-width: 1100px) { .toc-m { display: none; } }
+
+/* ---------- 首页 ---------- */
+.hero { max-width: 760px; padding-top: 8px; }
+.eyebrow {
+  font-family: var(--font-display); font-size: 12px; letter-spacing: .16em; color: var(--ink-3);
+}
 .hero h1 {
-  margin: 0 0 14px; font-size: 38px; line-height: 1.25; letter-spacing: .5px;
-  background: linear-gradient(92deg, var(--text) 20%, var(--accent) 75%, var(--accent-2));
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  margin: 10px 0 14px;
+  font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 4vw, 40px);
+  line-height: 1.2; letter-spacing: .01em; text-wrap: balance;
 }
-.hero .tagline { color: var(--text-2); font-size: 16px; max-width: 720px; margin: 0 0 22px; }
-.hero .tagline code { font-size: .82em; }
-.stats { display: flex; gap: 26px; flex-wrap: wrap; margin-bottom: 34px; }
-.stat { display: flex; align-items: baseline; gap: 8px; }
-.stat b { font-size: 22px; font-family: var(--font-mono); color: var(--accent); font-weight: 700; }
-.stat span { color: var(--text-3); font-size: 13px; }
+.hero p { margin: 0; font-family: var(--font-serif); font-size: 17px; line-height: 1.85; color: var(--ink-2); }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 18px; font-size: 13px; color: var(--ink-3); }
+.hero-meta b {
+  margin-right: 6px; font-family: var(--font-display); font-weight: 600; font-size: 18px;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
 
-/* ---------- 搜索 / 标签 ---------- */
-.toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-#q {
-  flex: 1 1 280px; max-width: 420px;
-  background: var(--card); border: 1px solid var(--border); color: var(--text);
-  padding: 9px 16px; border-radius: 10px; font-size: 14px; font-family: inherit;
-  outline: none; transition: border-color .18s, box-shadow .18s;
+.finder { display: flex; flex-direction: column; gap: 12px; margin: 30px 0 0; }
+.search { position: relative; display: block; max-width: 560px; }
+.search svg {
+  position: absolute; left: 13px; top: 50%; width: 16px; height: 16px;
+  transform: translateY(-50%); color: var(--ink-3); pointer-events: none;
 }
-#q:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-#q::placeholder { color: var(--text-3); }
-.tagbar { display: flex; gap: 8px; flex-wrap: wrap; }
-.tag-chip {
-  font-size: 12.5px; padding: 4px 13px; border-radius: 20px; cursor: pointer;
-  background: transparent; border: 1px solid var(--border); color: var(--text-2);
-  font-family: var(--font-mono); transition: all .15s; user-select: none;
+.search input {
+  width: 100%; height: 42px; padding: 0 44px 0 40px;
+  border: 1px solid var(--line-2); border-radius: 9px; outline: none;
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 14.5px;
 }
-.tag-chip:hover { border-color: var(--accent); color: var(--accent); }
-.tag-chip.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.search input::placeholder { color: var(--ink-3); }
+.search input:focus { border-color: var(--ink-3); box-shadow: 0 0 0 3px var(--hover); }
+.search kbd {
+  position: absolute; right: 11px; top: 50%; transform: translateY(-50%);
+  padding: 0 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px;
+  font: 11.5px/18px var(--font-mono); color: var(--ink-3); pointer-events: none;
+}
+.search input:not(:placeholder-shown) ~ kbd { display: none; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag {
+  padding: 2px 11px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent;
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); cursor: pointer;
+}
+.tag:hover { color: var(--ink); border-color: var(--ink-3); }
+.tag[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 
-/* ---------- 文章卡片 ---------- */
-.section-label {
-  display: flex; align-items: center; gap: 12px;
-  color: var(--text-3); font-size: 13px; letter-spacing: 2.5px; margin: 34px 0 6px;
+.block-label {
+  display: flex; align-items: center; gap: 12px; margin: 44px 0 0;
+  font-family: var(--font-display); font-size: 12px; letter-spacing: .16em; color: var(--ink-3);
 }
-.section-label::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.post-list { display: flex; flex-direction: column; gap: 18px; padding-bottom: 10px; }
-.card {
-  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-  padding: 24px 28px 20px; position: relative; overflow: hidden;
-  transition: border-color .2s, transform .2s, box-shadow .2s;
-}
-.card::before {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-  background: linear-gradient(180deg, var(--accent), var(--accent-2));
-  opacity: 0; transition: opacity .2s;
-}
-.card:hover { border-color: var(--border-2); transform: translateY(-2px); box-shadow: var(--shadow); }
-.card:hover::before { opacity: 1; }
-.card-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
-.card-meta time { font-family: var(--font-mono); font-size: 12.5px; color: var(--text-3); }
-.card-tags { display: flex; gap: 7px; flex-wrap: wrap; }
-.pill {
-  font-size: 11.5px; font-family: var(--font-mono); padding: 2px 10px; border-radius: 20px;
-  background: var(--accent-dim); color: var(--accent);
-}
-.card-title { margin: 2px 0 10px; font-size: 21px; line-height: 1.4; }
-.card-title a { transition: color .15s; }
-.card:hover .card-title a { color: var(--accent); }
-.card-ex { color: var(--text-2); font-size: 14.5px; margin: 0 0 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.card-foot {
-  display: flex; justify-content: space-between; align-items: center;
-  border-top: 1px dashed var(--border); padding-top: 12px;
-  color: var(--text-3); font-size: 13px;
-}
-.card-foot .go { color: var(--accent); font-size: 13.5px; font-weight: 600; }
-.empty { text-align: center; color: var(--text-3); padding: 48px 0; }
+.block-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.block-label .n { letter-spacing: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
-/* ---------- 关于 ---------- */
-.about {
-  margin: 40px 0 30px; background: var(--bg-soft);
-  border: 1px solid var(--border); border-radius: 14px; padding: 24px 28px;
+.entry {
+  display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 28px;
+  padding: 28px 0 30px; border-bottom: 1px solid var(--line);
 }
-.about h2 { margin: 0 0 10px; font-size: 16px; color: var(--text); }
-.about ul { margin: 0; padding-left: 20px; color: var(--text-2); font-size: 14px; }
-.about li { margin: 5px 0; }
+.entry-side { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.entry-side time {
+  font-family: var(--font-display); font-size: 14px; letter-spacing: .03em;
+  color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+.entry h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display); font-weight: 600; font-size: 21px; line-height: 1.42;
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.entry h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.excerpt { margin: 0 0 14px; max-width: 46em; font-family: var(--font-serif); font-size: 15.5px; line-height: 1.8; color: var(--ink-2); }
+.lanes-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; }
+.lanes-path .lp {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--font-display); letter-spacing: .04em; color: var(--c);
+}
+.lanes-path .lp::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.lanes-path .arr { color: var(--ink-3); }
+.outline { list-style: none; max-width: 46em; margin: 14px 0 0; padding: 0; border-top: 1px dashed var(--line-2); }
+.outline a {
+  display: grid; grid-template-columns: 26px 8px minmax(0, 1fr) auto; align-items: baseline; gap: 10px;
+  padding: 7px 6px; border-bottom: 1px dashed var(--line-2);
+  font-size: 13.5px; line-height: 1.55; color: var(--ink-2);
+}
+.outline a:hover { background: var(--hover); color: var(--ink); }
+.outline .ix { font-family: var(--font-display); font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.outline .ct { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.entry-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  max-width: 46em; margin-top: 14px; font-size: 13px; color: var(--ink-3);
+}
+.entry-foot .go { color: var(--ink); font-weight: 600; }
+.entry-foot .go:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.results[hidden] { display: none; }
+.hits {
+  list-style: none; margin: 12px 0 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+}
+.hit {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px;
+  padding: 11px 16px; border-top: 1px solid var(--line);
+}
+.hit:first-child { border-top: 0; }
+.hit-main { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px; }
+.hit-main .where { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--ink-3); }
+.hit-main:hover .sym { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.more, .empty { margin: 12px 0 0; font-size: 13.5px; color: var(--ink-3); }
+
+.rules { max-width: 760px; margin-top: 52px; padding: 20px 24px; border-radius: 10px; background: var(--bg-2); }
+.rules h2 { margin: 0 0 8px; font-family: var(--font-display); font-size: 14px; font-weight: 600; letter-spacing: .06em; }
+.rules ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.85; color: var(--ink-2); }
+.rules li + li { margin-top: 4px; }
 
 /* ---------- 文章页 ---------- */
-.post-wrap { display: block; padding: 44px 0 10px; }
-@media (min-width: 1380px) {
-  .post-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 44px; }
-  .post-wrap .toc-aside { display: block; }
-  .toc-details { display: none !important; }
+.post { max-width: 1000px; }
+.crumb { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; font-size: 13px; color: var(--ink-3); }
+.crumb a { color: var(--ink-2); }
+.crumb a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.post-title {
+  max-width: 30em; margin: 0 0 16px;
+  font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.28; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere;
 }
-.crumb { font-size: 13.5px; color: var(--text-3); margin-bottom: 26px; display: inline-flex; align-items: center; gap: 6px; transition: color .15s; }
-.crumb:hover { color: var(--accent); }
-article.post { max-width: none; min-width: 0; }
-article.post h1 {
-  font-size: 30px; line-height: 1.4; margin: 0 0 14px; letter-spacing: .3px;
+.post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: var(--ink-3); }
+.post-meta time {
+  font-family: var(--font-display); font-size: 14px; letter-spacing: .03em;
+  color: var(--ink-2); font-variant-numeric: tabular-nums;
 }
-.post-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
-.post-meta time { font-family: var(--font-mono); font-size: 13px; color: var(--text-3); }
-.post-lead { color: var(--text-2); font-size: 15px; border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; margin: 18px 0 26px; }
-.post-lead code { font-size: .85em; }
+.post-head { max-width: 46em; }
+.lead {
+  margin: 20px 0 0; font-family: var(--font-serif); font-size: 17.5px; line-height: 1.8; color: var(--ink-2);
+}
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 16px 24px;
+  list-style: none; margin: 30px 0 0; padding: 18px 0; border-block: 1px solid var(--line);
+}
+.stats li { display: grid; gap: 4px; min-width: 0; }
+.stats .fig {
+  font-family: var(--font-display); font-size: 28px; font-weight: 600; line-height: 1.1;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.stats .cap { font-size: 12.5px; color: var(--ink-3); }
 
-/* ---------- 流程总览块 ---------- */
+/* ---------- 调用链总览:按线程分泳道 ---------- */
 .flow {
-  background: var(--flow-bg); border: 1px solid var(--border); border-radius: 12px;
-  margin: 26px 0 34px; overflow: hidden;
+  margin: 34px 0 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  scroll-margin-top: calc(var(--head-h) + 20px);
 }
 .flow-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 9px 18px; border-bottom: 1px solid var(--border);
-  background: var(--card); font-size: 12.5px; color: var(--text-3); letter-spacing: 1.5px;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line);
 }
-.flow-head .legend { display: flex; gap: 14px; letter-spacing: 0; font-size: 12px; }
-.flow-head .legend i { font-style: normal; }
-.flow pre {
-  margin: 0; padding: 20px 22px; overflow-x: auto;
-  font-family: var(--font-mono); font-size: 12.8px; line-height: 1.85;
-  color: var(--text); white-space: pre;
+.flow-head h2 { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: .06em; }
+.flow-head .hint { font-size: 12px; color: var(--ink-3); }
+.flow-body { padding: 16px 0 14px; }
+.lane { position: relative; margin: 0 20px; padding: 0 0 6px 16px; }
+.lane::before {
+  content: ""; position: absolute; left: 0; top: 4px; bottom: 8px; width: 3px;
+  border-radius: 2px; background: var(--c);
 }
-.flow .gt { color: #7fd18a; } [data-theme="light"] .flow .gt { color: #337a3c; }
-.flow .tg { color: #c8a2e8; } [data-theme="light"] .flow .tg { color: #7d4fb0; }
-.flow .rt { color: #66d3c8; } [data-theme="light"] .flow .rt { color: #0e8d7f; }
-.flow .dim { color: var(--text-3); }
+.lane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 10px 6px; }
+.lane-head .nm { font-family: var(--font-display); font-size: 13.5px; font-weight: 600; letter-spacing: .08em; color: var(--c); }
+.lane-head .en { font-family: var(--font-mono); font-size: 11.5px; color: var(--c); }
+.lane-head .sub { font-size: 12px; color: var(--ink-3); }
+.step { display: flex; align-items: stretch; border-radius: 6px; }
+a.step:hover { background: var(--c-soft); }
+a.step:focus-visible { outline: 2px solid var(--c); outline-offset: 0; }
+.guides { display: flex; flex: none; padding-left: 6px; }
+.g { position: relative; flex: none; width: 18px; }
+.g.pipe::before, .g.tee::before, .g.elbow::before {
+  content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 1px solid var(--line-2);
+}
+.g.elbow::before { bottom: auto; height: 16px; }
+.g.tee::after, .g.elbow::after {
+  content: ""; position: absolute; left: 6px; top: 16px; width: 9px; border-top: 1px solid var(--line-2);
+}
+.step-body {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px;
+  padding: 5px 10px 5px 4px;
+}
+.step .x { font-family: var(--font-mono); font-size: 13px; line-height: 22px; color: var(--ink); overflow-wrap: anywhere; }
+.step .arr, .cross .arr { color: var(--ink-3); }
+.step .at { font-family: var(--font-mono); font-size: 12px; line-height: 22px; color: var(--ink-3); white-space: nowrap; }
+a.step .at { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
+.step .c { font-size: 12.5px; line-height: 22px; color: var(--ink-3); }
+.step .go { font-size: 12px; line-height: 22px; color: var(--c); white-space: nowrap; }
+.step.key .x { font-weight: 700; }
+.key-mark {
+  display: inline-block; width: 7px; height: 7px; margin-right: 9px;
+  background: var(--c); transform: translateY(-1px) rotate(45deg);
+}
+.cross {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+  margin: 8px 20px 14px; padding: 9px 12px; border-block: 1px dashed var(--line-2);
+  font-size: 12.5px; color: var(--ink-3);
+}
+.cross .k { font-family: var(--font-display); font-size: 12px; font-weight: 600; letter-spacing: .14em; color: var(--ink-2); }
+.cross .t { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.cross a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.cross a:hover { color: var(--ink); text-decoration-color: currentColor; }
+/* 旧格式 flow(字符串)兼容 */
+.flow pre.legacy { margin: 0; padding: 16px 20px; overflow-x: auto; font-family: var(--font-mono); font-size: 12.8px; line-height: 1.85; }
+.flow pre .gt { color: var(--gt); }
+.flow pre .tg { color: var(--tg); }
+.flow pre .rt { color: var(--rt); }
+.flow pre .dim { color: var(--ink-3); }
 
-/* ---------- 章节 ---------- */
-.grp { margin: 38px 0; scroll-margin-top: 86px; }
-.grp h2 {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  font-size: 19.5px; margin: 0 0 12px; padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+/* ---------- 分组 ---------- */
+.sec { margin-top: 64px; scroll-margin-top: calc(var(--head-h) + 20px); }
+.sec-head { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; align-items: start; }
+.sec-ix {
+  font-family: var(--font-display); font-size: 30px; font-weight: 300; line-height: 1.05;
+  color: var(--c); font-variant-numeric: tabular-nums;
 }
-.grp h2 .idx {
-  font-family: var(--font-mono); font-size: 13px; color: var(--accent);
-  border: 1px solid var(--accent); border-radius: 7px; padding: 1px 8px; font-weight: 600;
+.sec-title {
+  margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.45;
+  text-wrap: balance; overflow-wrap: anywhere;
 }
-.grp h2 .cnt { font-size: 12.5px; color: var(--text-3); font-weight: 400; font-family: var(--font-mono); margin-left: auto; }
-.threadtag {
-  display: inline-block; padding: 1px 10px; border-radius: 20px;
-  font-size: 11.5px; font-weight: 600; letter-spacing: .5px;
+.sec-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; color: var(--ink-3); }
+.chip {
+  display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px;
+  background: var(--c-soft); color: var(--c); font-size: 12px; font-weight: 600; line-height: 1.8;
 }
-.t-game   { background: rgba(90, 190, 110, .14); color: #6fc47f; }
-.t-graph  { background: rgba(180, 130, 235, .14); color: #b98ae0; }
-.t-render { background: rgba(90, 200, 200, .14); color: #58c4c4; }
-.t-logic  { background: rgba(230, 180, 100, .14); color: #d8a55f; }
-[data-theme="light"] .t-game { color: #2c7a38; }
-[data-theme="light"] .t-graph { color: #7d4fb0; }
-[data-theme="light"] .t-render { color: #0e8d7f; }
-[data-theme="light"] .t-logic { color: #a8702a; }
+.src { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.keynote { max-width: 46em; margin: 18px 0 20px; font-family: var(--font-serif); font-size: 16.5px; line-height: 1.85; color: var(--ink-2); }
 
-.keynote {
-  background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--accent);
-  border-radius: 0 10px 10px 0; padding: 12px 18px; margin: 0 0 16px;
-  font-size: 14px; color: var(--text-2);
+/* ---------- 书签面板 ---------- */
+.marks {
+  list-style: none; margin: 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
 }
-
-/* ---------- 书签表格 ---------- */
-.tblwrap {
-  border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  background: var(--card);
+.mark {
+  display: grid; gap: 10px; padding: 15px 18px 16px; border-top: 1px solid var(--line);
+  scroll-margin-top: calc(var(--head-h) + 20px);
 }
-.tblwrap::-webkit-scrollbar, .flow pre::-webkit-scrollbar { height: 8px; }
-.tblwrap::-webkit-scrollbar-thumb, .flow pre::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 4px; }
-table { width: 100%; border-collapse: collapse; font-size: 13.8px; table-layout: fixed; }
-th {
-  text-align: left; color: var(--text-3); font-weight: 600; font-size: 11.5px;
-  letter-spacing: 1.5px; padding: 10px 16px;
-  border-bottom: 1px solid var(--border); background: var(--bg-soft);
+.mark:first-child { border-top: 0; }
+@media (min-width: 820px) {
+  .mark { grid-template-columns: minmax(0, 36%) minmax(0, 1fr); column-gap: 28px; }
 }
-td { padding: 11px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
-tr:last-child td { border-bottom: none; }
-tbody tr { transition: background .12s; }
-tbody tr:hover td { background: var(--card-hover); }
-col.c-sym { width: 22%; } col.c-loc { width: 30%; } col.c-note { width: 48%; }
-td.sym { font-family: var(--font-mono); color: var(--gold); font-size: 12.8px; word-break: break-word; overflow-wrap: anywhere; }
-td.loc { font-family: var(--font-mono); font-size: 12.3px; color: var(--text-2); }
-td.loc .dir { display: block; font-size: 10.8px; color: var(--text-3); word-break: break-all; margin-bottom: 2px; }
-td.loc b { color: var(--accent); font-weight: 600; }
-td.loc .ln { color: var(--gold); }
-td.note { color: var(--text); font-size: 13.5px; }
-@media (max-width: 720px) {
-  .tblwrap { overflow-x: auto; }
-  table { table-layout: auto; min-width: 640px; }
+.mark-loc { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sym {
+  font-family: var(--font-mono); font-size: 13.5px; font-weight: 600; line-height: 1.55;
+  color: var(--ink); overflow-wrap: anywhere;
 }
-
-/* ---------- 复制按钮 ---------- */
-.cp {
-  margin-left: 8px; padding: 1px 8px; font-size: 11px; line-height: 19px;
-  background: transparent; color: var(--text-3); border: 1px solid var(--border);
-  border-radius: 5px; cursor: pointer; font-family: var(--font-sans);
-  transition: all .15s; vertical-align: 1px;
+.sym .q { font-weight: 400; color: var(--ink-3); }
+.own {
+  display: inline-block; margin-left: 8px; padding: 0 6px; vertical-align: 1px;
+  border: 1px solid var(--line-2); border-radius: 4px;
+  font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--ink-2);
 }
-.cp:hover { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
-.cp.ok { background: rgba(90, 190, 110, .15); color: #6fc47f; border-color: rgba(90, 190, 110, .5); }
+.dir { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; color: var(--ink-3); }
+.loc {
+  display: inline-flex; align-items: stretch; max-width: 100%; padding: 0; overflow: hidden;
+  border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-2);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.6; text-align: left; cursor: pointer;
+}
+.loc .f { min-width: 0; padding: 2px 8px; color: var(--ink); overflow-wrap: anywhere; }
+.loc .ln { color: var(--c, var(--ink-2)); font-weight: 600; }
+.loc .cp {
+  flex: none; display: grid; place-items: center; padding: 0 9px; border-left: 1px solid var(--line-2);
+  font-family: var(--font-sans); font-size: 11.5px; color: var(--ink-3);
+}
+.loc:hover { border-color: var(--ink-3); }
+.loc:hover .cp { background: var(--hover); color: var(--ink); }
+.loc.ok .cp { color: var(--ok); }
+.note { min-width: 0; font-size: 14px; line-height: 1.85; color: var(--ink); }
+.mark.flash { animation: flash 2s ease-out; }
+@keyframes flash {
+  0%, 35% { background: var(--c-soft); box-shadow: inset 3px 0 0 var(--c); }
+  100% { background: transparent; box-shadow: inset 3px 0 0 transparent; }
+}
 
 /* ---------- 关联笔记 ---------- */
-.notes { margin: 40px 0 10px; }
-.notes h2 { font-size: 19px; margin: 0 0 6px; }
-.notes ul { padding-left: 4px; margin: 0; list-style: none; }
-.notes li {
-  position: relative; padding: 8px 0 8px 22px; color: var(--text-2); font-size: 14.5px;
-  border-bottom: 1px dashed var(--border);
+.notes { margin-top: 68px; scroll-margin-top: calc(var(--head-h) + 20px); }
+.notes > h2 { margin: 0 0 10px; font-family: var(--font-display); font-size: 20px; font-weight: 600; }
+.note-list { list-style: none; max-width: 52em; margin: 0; padding: 0; }
+.note-item {
+  display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 16px;
+  margin-bottom: 12px; padding: 14px 18px; border: 1px solid var(--line); border-left: 3px solid var(--line-2);
+  border-radius: 10px; background: var(--panel);
+  font-family: var(--font-serif); font-size: 15.5px; line-height: 1.85; color: var(--ink-2);
 }
-.notes li::before { content: "◆"; position: absolute; left: 2px; top: 9px; font-size: 9px; color: var(--accent-2); }
+.note-item.infer { border-left-color: var(--lg); }
+.kind {
+  justify-self: start; align-self: start; margin-top: 4px; padding: 0 8px; white-space: nowrap;
+  border: 1px solid var(--line-2); border-radius: 4px;
+  font-size: 11.5px; font-weight: 600; line-height: 1.8; color: var(--ink-2);
+}
+.kind.infer { border-style: dashed; border-color: var(--lg); color: var(--lg); }
+.note .kind { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; }
+.note-text h3 { display: inline; margin: 0 .5em 0 0; font-size: inherit; font-weight: 650; color: var(--ink); }
 
 /* ---------- 上一篇 / 下一篇 ---------- */
-.post-nav {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 44px 0 10px;
-}
-.post-nav a {
-  border: 1px solid var(--border); border-radius: 12px; padding: 15px 18px;
-  background: var(--card); transition: border-color .18s, transform .18s;
-}
-.post-nav a:hover { border-color: var(--accent); transform: translateY(-2px); }
-.post-nav .dir-label { font-size: 12px; color: var(--text-3); display: block; margin-bottom: 3px; }
-.post-nav .t { font-size: 14.5px; font-weight: 600; color: var(--text); }
-.post-nav a.next { text-align: right; }
-.post-nav a.next .t { color: var(--accent); }
-.post-nav a.prev .t { color: var(--accent); }
-@media (max-width: 640px) { .post-nav { grid-template-columns: 1fr; } }
-
-/* ---------- 目录 ---------- */
-.toc-aside { display: none; }
-.toc-aside .toc-box { position: sticky; top: 86px; }
-.toc-aside .toc-title { font-size: 12px; color: var(--text-3); letter-spacing: 2px; margin-bottom: 10px; }
-.toc-aside a {
-  display: block; padding: 5px 0 5px 14px; font-size: 13.2px; color: var(--text-2);
-  border-left: 2px solid var(--border); transition: all .15s; cursor: pointer;
-}
-.toc-aside a:hover { color: var(--accent); border-left-color: var(--accent); }
-.toc-details { margin: 0 0 26px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-.toc-details summary { padding: 10px 16px; cursor: pointer; font-size: 14px; color: var(--text-2); user-select: none; }
-.toc-details .toc-details-inner { padding: 2px 16px 12px; }
-.toc-details a { display: block; padding: 5px 0; font-size: 13.5px; color: var(--text-2); cursor: pointer; }
-.toc-details a:hover { color: var(--accent); }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 56px; }
+.pager a { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.pager a:hover { border-color: var(--ink-3); background: var(--hover); }
+.pager .d { display: block; margin-bottom: 2px; font-size: 12px; color: var(--ink-3); }
+.pager .t { font-size: 14.5px; font-weight: 600; line-height: 1.5; }
+.pager .next { grid-column: 2; text-align: right; }
 
 /* ---------- 页脚 ---------- */
 .site-foot {
-  margin-top: 70px; border-top: 1px solid var(--border);
-  padding: 26px 0 40px; text-align: center; color: var(--text-3); font-size: 12.8px;
+  max-width: 1360px; margin: 80px auto 0; padding: 22px 28px 40px;
+  display: flex; flex-wrap: wrap; gap: 4px 20px;
+  border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3);
 }
-.site-foot .dots { color: var(--border-2); margin: 0 8px; }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 720px) {
+  .head-meta .root { display: none; }
+  .entry { grid-template-columns: 1fr; padding: 24px 0 26px; }
+  .entry-side { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .pager { grid-template-columns: 1fr; }
+  .pager .next { grid-column: auto; }
+}
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  .head-inner, .shell { padding: 0 16px; }
+  .site-foot { padding: 20px 16px 32px; }
+  #app { padding-top: 28px; }
+  .flow-head { padding: 12px 14px; }
+  .lane { margin: 0 12px; padding-left: 12px; }
+  .lane-head { padding: 0 4px 6px; }
+  .guides { padding-left: 0; }
+  .g { width: 12px; }
+  .g.pipe::before, .g.tee::before, .g.elbow::before, .g.tee::after, .g.elbow::after { left: 4px; }
+  .g.tee::after, .g.elbow::after { width: 7px; }
+  .step-body { padding-right: 6px; }
+  .step .x { font-size: 12.5px; }
+  .cross { margin: 8px 12px 14px; }
+  .sec { margin-top: 52px; }
+  .sec-ix { font-size: 24px; }
+  .mark { padding: 14px 14px 15px; }
+  .note-item { grid-template-columns: 1fr; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
 </style>
 </head>
 <body>
 
-<div id="progress"></div>
+<div id="progress" aria-hidden="true"></div>
 
 <header class="site-head">
   <div class="head-inner">
-    <a class="brand" href="#/"><span class="mark">U</span><b>UE 源码研究笔记</b></a>
-    <div class="head-right">
-      <span class="head-ver">UE 5.2.1</span>
-      <button id="themeBtn" title="切换主题">☀</button>
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>UE 源码研究笔记</span>
+    </a>
+    <div class="head-meta">
+      <span class="root" id="hdRoot"></span>
+      <span class="ver" id="hdVer"></span>
+      <button type="button" id="themeBtn" class="theme-btn"></button>
     </div>
   </div>
 </header>
 
 <div class="shell">
-  <aside class="site-nav" id="siteNav"></aside>
-  <main id="app"></main>
+  <nav class="side" id="side" aria-label="文章与目录"></nav>
+  <main id="app">
+    <noscript><p>这个页面用 JavaScript 渲染文章数据,请启用脚本后再打开。</p></noscript>
+  </main>
 </div>
 
 <footer class="site-foot">
-  <div class="container">
-    UE 源码研究笔记 · 单文件静态博客<span class="dots">·</span>无框架无依赖<span class="dots">·</span>file:// 直接打开<span class="dots">·</span>行号对应本地 UE 5.2.1 检出
-  </div>
+  <span>UE 源码研究笔记</span>
+  <span>单文件静态页 · 无框架无依赖 · file:// 直接打开</span>
+  <span id="ftVer"></span>
 </footer>
 
 <script>
@@ -421,12 +607,23 @@ td.note { color: var(--text); font-size: 13.5px; }
 
 /* ============================================================
    站点与文章数据 —— 新调查 = 在 POSTS 里追加一个对象
-   行格式:{ s:符号, d:目录, f:文件, l:行号, a:绝对路径, n:角色注记 }
+   书签行 rows:{ s:符号, d:目录(可省,默认由 a 推出), f:文件, l:行号, a:绝对路径(不含行号), n:角色注记(HTML),
+                v?:'推断' 之类的核对标记 }
+   分组 sections:{ name, chip:['t-game'|'t-graph'|'t-render'|'t-rhi'|'t-logic', 标签], src, keynote(HTML), rows }
+   总览 flow(数组,按顺序排列):
+     { lane:'gt'|'tg'|'rt'|'rhi'|'lg', sub?:副标题 }   开始一条线程泳道
+     { d?:缩进层级, x:'代码' 或 ['链式', '片段'], at?:'文件:行', c?:注释, key?:1,
+       row?:书签符号 s | sec?:分组下标 | href?:'#/post/<id>' 配 go?:链接文字 }
+       不写 row / sec / href 时,at 与某条书签的 f:l 相同就自动链接到那条书签
+     { cross:跨线程说明, href?, go? }                   线程边界
+     旧格式(带 <span class="gt|tg|rt|dim"> 的字符串)仍按 <pre> 渲染
+   笔记 notes:字符串,或 { k:'fact'|'link'|'compare'|'infer', h?:小标题, t:正文(HTML) }
    ============================================================ */
 
 var SITE = {
   engine: 'UE 5.2.1',
-  root: 'D:\\UnrealEngine'
+  root: 'D:\\UnrealEngine',
+  project: 'D:\\ue\\UE_PRG_RHI_Study'
 };
 
 var RC = 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\RenderCore';
@@ -444,22 +641,19 @@ var POSTS = [
   excerpt: '游戏线程发起的 RHI 资源初始化如何落到渲染线程执行:ENQUEUE_RENDER_COMMAND 宏展开、两阶段任务工厂 TGraphTask、无锁 MPSC 队列、渲染线程消费循环——19 个逐一验证的源码书签。',
   lead: '主题:游戏线程发起的 RHI 资源初始化(<code>BeginInitResource</code>)如何经 <code>ENQUEUE_RENDER_COMMAND</code> / TaskGraph 落到 RenderThread 执行。书签分组与行号来自 VS 书签窗口(2026-08-18),行号已在源码逐一核对。',
   flowHead: '调用链总览',
-  flow:
-'<span class="gt">[游戏线程]</span>  <span class="dim">BeginInitResource(Resource)</span>\n' +
-'<span class="gt">  └─</span> ENQUEUE_RENDER_COMMAND(InitCommand)(lambda)   <span class="dim">RenderingThread.h:294 宏</span>\n' +
-'<span class="gt">      └─</span> EnqueueUniqueRenderCommand&lt;Name&gt;(lambda)  <span class="dim">三分支:已在渲染线程直跑 / 投任务 / 无渲染线程内联</span>\n' +
-'<span class="tg">          │   ── 跨线程 ──────────────────────────────────</span>\n' +
-'<span class="tg">          ▼  [TaskGraph 装配]</span>\n' +
-'<span class="tg">          TGraphTask::CreateTask() → FConstructor::ConstructAndDispatchWhenReady()</span>\n' +
-'<span class="tg">          → Setup → SetupPrereqs → PrerequisitesComplete → QueueTask</span>\n' +
-'<span class="tg">          → FTaskGraphCompatibilityImplementation::QueueTask</span>\n' +
-'<span class="tg">          ▼  [投递进渲染线程队列]</span>\n' +
-'<span class="tg">          FNamedTaskThread::EnqueueFromOtherThread</span>\n' +
-'<span class="tg">          → FStallingTaskQueue::Push → FLockFreePointerFIFOBase::Push  <span class="dim">(无锁)</span></span>\n' +
-'<span class="rt">  ──────────────────────────────────────────────────</span>\n' +
-'<span class="rt">[渲染线程 RenderThread0]</span>\n' +
-'<span class="rt">  FRenderingThread 主循环 → ProcessTasksNamedThread → ExecuteTask → DoTask</span>\n' +
-'<span class="rt">    → lambda(RHICmdList) → Resource-&gt;InitResource() → InitRHI()  <span class="dim">← 真正创建 RHI 资源</span>',
+  flow: [
+    { lane: 'gt' },
+    { x: 'BeginInitResource(Resource)', at: 'RenderResource.cpp:371', c: '组件创建代码在游戏线程调用' },
+    { d: 1, x: 'ENQUEUE_RENDER_COMMAND(InitCommand)(lambda)', at: 'RenderingThread.h:294', c: '宏' },
+    { d: 2, x: 'EnqueueUniqueRenderCommand<Name>(lambda)', at: 'RenderingThread.h:277', c: '三分支:已在渲染线程直跑 / 投任务 / 无渲染线程内联' },
+    { lane: 'tg', sub: '装配和入队都在游戏线程上同步完成' },
+    { x: ['TGraphTask::CreateTask()', 'FConstructor::ConstructAndDispatchWhenReady()', 'Setup', 'SetupPrereqs', 'PrerequisitesComplete', 'QueueTask', 'FTaskGraphCompatibilityImplementation::QueueTask'], c: '两阶段工厂 + 入队', sec: 1 },
+    { x: ['FNamedTaskThread::EnqueueFromOtherThread', 'FStallingTaskQueue::Push', 'FLockFreePointerFIFOBase::Push'], c: '投递进渲染线程队列(无锁)', sec: 2 },
+    { cross: '任务指针进入 RenderThread 的无锁 MPSC 队列,之后由渲染线程取出执行' },
+    { lane: 'rt', sub: 'RenderThread0 作为消费者取出任务执行' },
+    { x: ['FRenderingThread 主循环', 'ProcessTasksNamedThread', 'ExecuteTask', 'DoTask'], row: 'FNamedTaskThread::ProcessTasksNamedThread' },
+    { d: 1, x: ['lambda(RHICmdList)', 'Resource->InitResource()', 'InitRHI()'], c: '真正创建 RHI 资源', key: 1, href: '#/post/init-resource-chain', go: '下一篇展开' }
+  ],
   sections: [
     {
       name: 'ENQUEUE_RENDER_COMMAND · 入口宏', chip: ['t-game', '游戏线程'], src: 'RenderCore/Public/RenderingThread.h',
@@ -525,9 +719,12 @@ var POSTS = [
     }
   ],
   notes: [
-    '<code>BeginInitResource</code> / <code>FRenderResource::InitResource</code>:<code>RenderResource.cpp:371</code> / <code>RenderResource.cpp:238</code>——注册进全局 <code>FRenderResourceList</code>,RHI 已初始化时调虚拟 <code>InitDynamicRHI()</code> + <code>InitRHI()</code>。完整展开见下一篇《InitResource 资源链》。',
-    '重载陷阱对:<code>EnqueueUniqueRenderCommand(LAMBDA&amp;&amp;)</code>(RenderingThread.h:259 干活)vs <code>(LAMBDA&amp;)</code>(RenderingThread.h:297 必炸 static_assert),编译期强制 move 语义。',
-    'D3D12 侧的对应链(RDG → view cache → offline/online descriptor → CopyDescriptors → SetComputeRootDescriptorTable)见同目录 <code>render-notes-site</code> 或会话记录。'
+    { k: 'fact',
+      t: '<code>BeginInitResource</code> / <code>FRenderResource::InitResource</code>:<code>RenderResource.cpp:371</code> / <code>RenderResource.cpp:238</code>——注册进全局 <code>FRenderResourceList</code>,RHI 已初始化时调虚拟 <code>InitDynamicRHI()</code> + <code>InitRHI()</code>。完整展开见下一篇《InitResource 资源链》。' },
+    { k: 'fact',
+      t: '重载陷阱对:<code>EnqueueUniqueRenderCommand(LAMBDA&amp;&amp;)</code>(RenderingThread.h:259 干活)vs <code>(LAMBDA&amp;)</code>(RenderingThread.h:297 必炸 static_assert),编译期强制 move 语义。' },
+    { k: 'link',
+      t: 'D3D12 侧的对应链(RDG → view cache → offline/online descriptor → CopyDescriptors → SetComputeRootDescriptorTable)见同目录 <code>render-notes-site</code> 或会话记录。' }
   ]
 },
 
@@ -541,25 +738,28 @@ var POSTS = [
   excerpt: '以 RenderResource.cpp:377 的 Resource->InitResource() 为中心:从 TPViewport 插件打开 Tab 的构造链,到渲染线程上 InitResource 的幂等闸门 / 全局列表 / 虚函数落点,再到 HZB readback 的诞生——26 个验证书签。',
   lead: '视角中心是 <code>RenderResource.cpp:377</code> 的 <code>Resource-&gt;InitResource()</code>:向上回答"谁在游戏线程触发了它"(TPViewport 插件调试栈,2026-08-18,<code>Resource</code> 其实是 <code>FSceneViewState</code> 自己);向下回答"这行代码在渲染线程执行时发生了什么"。调试栈原帧行号存在 1~5 行语句漂移(如栈显示 EditorViewportClient.cpp:484,实际调用在 479),本文以验证后的行为准。跨线程递送机制见上一篇。',
   flowHead: '调用链总览',
-  flow:
-'<span class="gt">[游戏线程]</span> 打开 TPViewport Tab\n' +
-'<span class="gt">  └─</span> SMyEditorViewport::MakeEditorViewportClient  <span class="dim">TPViewport.cpp:71(你的插件)</span>\n' +
-'<span class="gt">      └─</span> new FRenderTestViewportClient → 基类 FEditorViewportClient(nullptr)  <span class="dim">RenderTestViewportClient.cpp:10</span>\n' +
-'<span class="gt">          └─</span> ViewState.Allocate(FeatureLevel)  <span class="dim">EditorViewportClient.cpp:479</span>\n' +
-'<span class="gt">              └─</span> FSceneViewStateReference::AllocateInternal → GetRendererModule().AllocateViewState  <span class="dim">SceneView.cpp:376</span>\n' +
-'<span class="gt">                  └─</span> new FSceneViewState  <span class="dim">RendererScene.cpp:6599</span>\n' +
-'<span class="gt">                      ├─ 初始化列表: RHICreateRenderQueryPool(RQT_Occlusion)  <span class="dim">RendererScene.cpp:437 ← 游戏线程直创 GPU 资源,不走 InitResource</span>\n' +
-'<span class="gt">                      └─ BeginInitResource(this)   <span class="dim">RendererScene.cpp:459 ← this 自己就是 FRenderResource</span>\n' +
-'<span class="gt">                          └─</span> ENQUEUE_RENDER_COMMAND(InitCommand){ Resource-&gt;InitResource(); }  <span class="dim">RenderResource.cpp:374-377</span>\n' +
-'<span class="tg">        ── 跨线程递送 = 上一篇:ENQUEUE_RENDER_COMMAND → TGraphTask → 无锁队列 → RenderThread0 ──</span>\n' +
-'<span class="rt">[渲染线程]</span> lambda(RHICmdList) → FRenderResource::InitResource()  <span class="dim">RenderResource.cpp:238</span>\n' +
-'<span class="rt">  ├─</span> ListIndex == INDEX_NONE 幂等闸门  <span class="dim">:240</span>\n' +
-'<span class="rt">  ├─</span> 注册进全局 FRenderResourceList  <span class="dim">:244-248</span>\n' +
-'<span class="rt">  ├─</span> GIsRHIInitialized → InitDynamicRHI() + InitRHI()  <span class="dim">:255-259</span>\n' +
-'<span class="rt">  │    ├─</span> FSceneViewState::InitDynamicRHI → HZBOcclusionTests.InitDynamicRHI  <span class="dim">ScenePrivate.h:1308</span>\n' +
-'<span class="rt">  │    │    └─</span> FHZBOcclusionTester::InitDynamicRHI → new FRHIGPUTextureReadback  <span class="dim">SceneOcclusion.cpp:808 ← 本链真正创建的 GPU 资源</span>\n' +
-'<span class="rt">  │    └─</span> InitRHI():FSceneViewState 未重写 → 基类空实现  <span class="dim">RenderResource.h:116</span>\n' +
-'<span class="rt">  └─</span> MemoryBarrier + 发布 ListIndex  <span class="dim">:262-263</span>',
+  flow: [
+    { lane: 'gt' },
+    { x: '打开 TPViewport Tab' },
+    { d: 1, x: 'SMyEditorViewport::MakeEditorViewportClient', at: 'TPViewport.cpp:71', c: '你的插件' },
+    { d: 2, x: 'new FRenderTestViewportClient → 基类 FEditorViewportClient(nullptr)', at: 'RenderTestViewportClient.cpp:10' },
+    { d: 3, x: 'ViewState.Allocate(FeatureLevel)', at: 'EditorViewportClient.cpp:479' },
+    { d: 4, x: 'FSceneViewStateReference::AllocateInternal → GetRendererModule().AllocateViewState', at: 'SceneView.cpp:376', row: 'FSceneViewStateReference::AllocateInternal' },
+    { d: 5, x: 'new FSceneViewState', at: 'RendererScene.cpp:6599' },
+    { d: 6, x: '初始化列表: RHICreateRenderQueryPool(RQT_Occlusion)', at: 'RendererScene.cpp:437', c: '游戏线程直创 GPU 资源,不走 InitResource', row: 'FSceneViewState::FSceneViewState' },
+    { d: 6, x: 'BeginInitResource(this)', at: 'RendererScene.cpp:459', c: 'this 自己就是 FRenderResource', row: 'FSceneViewState::FSceneViewState' },
+    { d: 7, x: 'ENQUEUE_RENDER_COMMAND(InitCommand){ Resource->InitResource(); }', at: 'RenderResource.cpp:374-377', row: 'BeginInitResource' },
+    { cross: 'ENQUEUE_RENDER_COMMAND → TGraphTask → 无锁队列 → RenderThread0', href: '#/post/render-command-chain', go: '递送机制见上一篇' },
+    { lane: 'rt' },
+    { x: 'lambda(RHICmdList) → FRenderResource::InitResource()', at: 'RenderResource.cpp:238' },
+    { d: 1, x: 'ListIndex == INDEX_NONE 幂等闸门', at: 'RenderResource.cpp:240' },
+    { d: 1, x: '注册进全局 FRenderResourceList', at: 'RenderResource.cpp:244-248' },
+    { d: 1, x: 'GIsRHIInitialized → InitDynamicRHI() + InitRHI()', at: 'RenderResource.cpp:255-259' },
+    { d: 2, x: 'FSceneViewState::InitDynamicRHI → HZBOcclusionTests.InitDynamicRHI', at: 'ScenePrivate.h:1308' },
+    { d: 3, x: 'FHZBOcclusionTester::InitDynamicRHI → new FRHIGPUTextureReadback', at: 'SceneOcclusion.cpp:808', c: '本链真正创建的 GPU 资源', key: 1, row: 'FHZBOcclusionTester::InitDynamicRHI' },
+    { d: 2, x: 'InitRHI():FSceneViewState 未重写 → 基类空实现', at: 'RenderResource.h:116' },
+    { d: 1, x: 'MemoryBarrier + 发布 ListIndex', at: 'RenderResource.cpp:262-263' }
+  ],
   sections: [
     {
       name: '上行触发链 · 从插件 Tab 到 ENQUEUE', chip: ['t-game', '游戏线程'], src: '插件 → Engine → Renderer → RenderCore',
@@ -639,265 +839,804 @@ var POSTS = [
     }
   ],
   notes: [
-    '<b>与上一篇的分工</b>:上一篇讲"命令怎么跨线程送达"(ENQUEUE_RENDER_COMMAND → TGraphTask → 无锁队列),本文讲"送达后 InitResource 的语义"(幂等闸门、全局列表、虚函数契约)。两篇拼起来 = <code>BeginInitResource</code> 的完整闭环。',
-    '<b>SnowEngine 对比</b>:SnowEngine 里资源创建是 owner 代码直接 <code>CreateCommittedResource</code>,没有等价物;UE 的 FRenderResource 是"设备重置通知 + 批量释放 + 启动初始化顺序"三件事的统一挂载点,代价是生命周期被强制拆成"游戏线程构造 → 渲染线程 InitRHI"两段式——这就是为什么你在游戏线程的构造函数里只看到 ENQUEUE,而 GPU 对象要到渲染线程才诞生。',
-    '<b>推断(未验证运行时)</b>:lambda 在渲染线程执行时的栈应是 RenderThread0 → ProcessTasksNamedThread → ExecuteTask → DoTask → lambda → InitResource → InitDynamicRHI → FHZBOcclusionTester::InitDynamicRHI;可在 SceneOcclusion.cpp:808 下断点验证。EditorViewportClient.cpp:479 的 ViewState 在编辑器关闭 Tab 时经 FSceneViewStateReference 析构 → Destroy → BeginReleaseResource 走第 4 节的释放链。'
+    { k: 'link', h: '与上一篇的分工',
+      t: '上一篇讲"命令怎么跨线程送达"(ENQUEUE_RENDER_COMMAND → TGraphTask → 无锁队列),本文讲"送达后 InitResource 的语义"(幂等闸门、全局列表、虚函数契约)。两篇拼起来 = <code>BeginInitResource</code> 的完整闭环。' },
+    { k: 'compare', h: 'SnowEngine 对比',
+      t: 'SnowEngine 里资源创建是 owner 代码直接 <code>CreateCommittedResource</code>,没有等价物;UE 的 FRenderResource 是"设备重置通知 + 批量释放 + 启动初始化顺序"三件事的统一挂载点,代价是生命周期被强制拆成"游戏线程构造 → 渲染线程 InitRHI"两段式——这就是为什么你在游戏线程的构造函数里只看到 ENQUEUE,而 GPU 对象要到渲染线程才诞生。' },
+    { k: 'infer',
+      t: 'lambda 在渲染线程执行时的栈应是 RenderThread0 → ProcessTasksNamedThread → ExecuteTask → DoTask → lambda → InitResource → InitDynamicRHI → FHZBOcclusionTester::InitDynamicRHI;可在 SceneOcclusion.cpp:808 下断点验证。EditorViewportClient.cpp:479 的 ViewState 在编辑器关闭 Tab 时经 FSceneViewStateReference 析构 → Destroy → BeginReleaseResource 走第 4 节的释放链。' }
+  ]
+},
+
+/* ------------------------------------------------------------------ */
+{
+  id: 'texture-creation-chain',
+  title: 'FRenderTestViewportClient::InTexture 从 CPU 像素到 D3D12 采样与提交',
+  navTitle: 'InTexture → GPU 采样',
+  date: '2026-10-26',
+  tags: ['UTexture2D', 'SRV', 'D3D12', 'Global Shader', 'GPU 提交'],
+  excerpt: '从 TPViewport 的 InTexture 指针开始:PNG 解码、UTexture2D/FTexture2DResource、D3D12 默认堆纹理与上传、SRV/采样器绑定、像素着色器 draw、命令队列提交,再回到 Canvas 显示和 CPU ReadPixels。',
+  lead: '本篇盯住 <code>FRenderTestViewportClient::InTexture</code> 这一个输入:它何时仍是 UObject/CPU 数据,何时成为 <code>FRHITexture</code>,D3D12 如何把它变成 SRV 描述符,最后哪个 draw 让 GPU 真正采样。当前 <code>r.MyTest</code> 默认值为 1,走自定义 Global Shader pass;覆盖的 <code>Draw</code> 不调用 <code>FEditorViewportClient::Draw</code>,因此这里没有 Material Editor 那条 <code>FSceneViewFamily → FDeferredShadingSceneRenderer → BasePass</code> 路径。以下是 UE 5.2.1 源码静态追踪;RHIThread 是否启用及首帧时序没有在运行时验证。',
+  flowHead: '调用链总览',
+  flow: [
+    { lane: 'gt', sub: 'ViewportClient 构造与 CPU 图像数据' },
+    { x: 'FRenderTestViewportClient ctor → LoadImageToTexture2D', at: 'RenderTestViewportClient.cpp:13', row: 'FSimpleRenderer::LoadImageToTexture2D' },
+    { d: 1, x: ['ImageWrapper::GetRaw(BGRA)', 'CreateTransient(PF_B8G8R8A8)', 'copy into mip BulkData', 'UpdateResource()'], at: 'SimpleShader.cpp:257', c: '仍是 CPU 数据阶段' },
+    { d: 1, x: 'SetResource(NewResource) → BeginInitResource(NewResource)', at: 'Texture.cpp:324-346', row: 'UTexture::UpdateResource' },
+    { cross: 'BeginInitResource 把 InitRHI 工作排到 RenderThread;Resource 指针先存在,TextureRHI 仍可能尚未就绪', href: '#/post/init-resource-chain', go: 'InitResource 的线程递送' },
+    { lane: 'rt', sub: '纹理对象与 RHI 资源创建' },
+    { x: ['FStreamableTextureResource::InitRHI', 'FTexture2DResource::CreateTexture'], at: 'Texture2DResource.cpp:104', row: 'FTexture2DResource::CreateTexture' },
+    { d: 1, x: ['RHICreateTexture', 'CreateD3D12Texture', 'SafeCreateTexture2D', 'texture pool AllocateTexture', 'AllocateResource → placed/committed path', 'CreateViews → SRV'], at: 'D3D12Texture.cpp:830', c: 'DEFAULT heap 主纹理 + SRV view' },
+    { d: 1, x: ['RHILockTexture2D', 'FastAllocator upload memory', 'RHIUnlockTexture2D', 'CopyTextureRegion'], at: 'D3D12Texture.cpp:1689', c: 'CPU mip 像素送往 GPU 纹理' },
+    { lane: 'gt', sub: '后续 viewport Draw:取得 RHI 引用并排队绘制' },
+    { x: ['InputTexture->GetResource()->TextureRHI', 'capture FTextureRHIRef', 'ENQUEUE_RENDER_COMMAND'], at: 'SimpleShader.cpp:166', row: 'FSimpleRenderer::Render' },
+    { cross: 'lambda 持有 FTextureRHIRef;UObject 由 ViewportClient::AddReferencedObjects 保活' },
+    { lane: 'rt', sub: '自定义 Global Shader pass 写入 RenderTarget' },
+    { x: ['BeginRenderPass(RenderTarget)', 'SetGraphicsPipelineState', 'PS SetParameters', 'DrawIndexedPrimitive'], at: 'SimpleShader.cpp:99', row: 'DrawTestShaderRenderTarget_RenderThread' },
+    { lane: 'rhi', sub: 'RHI → D3D12;RHIThread 路径取决于运行配置' },
+    { x: ['SetTextureParameter', 'SetShaderTexture + SetSamplerParameter'], at: 'ShaderParameterUtils.h:248' },
+    { d: 1, x: ['RHISetShaderTexture', 'FD3D12Texture::GetShaderResourceView', 'StateCache.SetShaderResourceView'], at: 'D3D12Commands.cpp:873' },
+    { d: 1, x: ['ApplyState', 'transition SRV to read state', 'copy descriptor to visible heap', 'SetGraphicsRootDescriptorTable'], at: 'D3D12DescriptorCache.cpp:437' },
+    { d: 1, x: ['RHIDrawIndexedPrimitive', 'DrawIndexedInstanced'], at: 'D3D12Commands.cpp:1651', key: 1 },
+    { cross: 'D3D12Queue::ExecutePayload 提交已关闭的 command list 并 Signal fence;GPU 异步执行,提交返回不代表完成' },
+    { lane: 'rhi', sub: 'GPU work completion is observed later through fence progress' },
+    { x: ['ExecuteCommandLists', 'SignalFence'], at: 'D3D12Submission.cpp:743', row: 'FD3D12Queue::ExecutePayload' },
+    { lane: 'gt', sub: '结果再由 Canvas 显示;另有独立 GPU→CPU 读回' },
+    { x: ['FCanvasTileItem(RenderTarget)', 'Canvas.Flush_GameThread'], at: 'RenderTestViewportClient.cpp:70', row: 'FRenderTestViewportClient::Draw' },
+    { d: 1, x: ['SaveRenderTargetToFile', 'ReadPixels', 'ReadSurfaceData', 'FlushRenderingCommands'], at: 'SimpleShader.cpp:311', row: 'FSimpleRenderer::SaveRenderTargetToFile' }
+  ],
+  sections: [
+    {
+      name: '1 · InTexture 最初只是 UObject 与 CPU 像素', chip: ['t-game', '游戏线程'], src: 'TPViewport / Engine Texture',
+      keynote: '<code>InTexture</code> 是 <code>UTexture2D*</code>,不是 GPU 地址。构造函数让 <code>LoadImageToTexture2D</code> 把文件解码为 BGRA8,创建 transient UObject,把像素复制到 mip 的 <code>BulkData</code>,再调用 <code>UpdateResource()</code>。<code>UpdateResource</code> 先把新 <code>FTextureResource*</code> 放进 UObject,随后用 <code>BeginInitResource</code> 异步安排 render-thread 初始化。ViewportClient 通过 <code>AddReferencedObjects</code> 把两个裸 UObject 指针交给 GC 追踪。',
+      rows: [
+        { s: 'FRenderTestViewportClient::FRenderTestViewportClient', d: 'Plugins\\TPViewport\\Source\\TPViewport\\Private\\', f: 'RenderTestViewportClient.cpp', l: 9, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\Private\\RenderTestViewportClient.cpp',
+          n: '第 13 行把 <code>InTexture</code> 输出参数直接写入成员;同一文件第 16 行另建 1024×1024 的输出 <code>RenderTarget</code>。输入/输出是不同 UObject 与不同 GPU 资源。' },
+        { s: 'FRenderTestViewportClient::AddReferencedObjects', d: 'Plugins\\TPViewport\\Source\\TPViewport\\Public\\', f: 'RenderTestViewportClient.h', l: 20, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\Public\\RenderTestViewportClient.h',
+          n: '<code>InTexture</code> 不是 UPROPERTY;这里显式把它交给 GC collector。客户端存活期间 UObject 不会因 GC 被回收。' },
+        { s: 'FSimpleRenderer::LoadImageToTexture2D', d: 'Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\', f: 'SimpleShader.cpp', l: 234, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\SimpleShader.cpp',
+          n: '文件字节 → ImageWrapper 解压 BGRA8 → <code>CreateTransient</code> → 锁 mip BulkData / memcpy → Unlock → <code>UpdateResource</code>。这里传给 <code>SetCompressed</code> 的是 <code>GetAllocatedSize()</code>,不是压缩文件有效字节数 <code>Num()</code>;同时 <code>LoadFileToArray</code> 的返回值未检查,是当前 loader 的输入校验缺口。' },
+        { s: 'UTexture2D::CreateTransient', d: 'Runtime\\Engine\\Private\\', f: 'Texture2D.cpp', l: 1045, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\Texture2D.cpp',
+          n: '只建立 transient UObject、platform data 和一张 mip 的 CPU 存储;这个函数本身还没有创建 D3D12 <code>ID3D12Resource</code>。' },
+        { s: 'UTexture::UpdateResource', d: 'Runtime\\Engine\\Private\\', f: 'Texture.cpp', l: 255, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\Texture.cpp',
+          n: '324 先 <code>SetResource(NewResource)</code>,346 再 <code>BeginInitResource(NewResource)</code>。Resource UObject 侧引用已可取得,但 render-thread <code>InitRHI</code> 可能还没完成。' },
+        { s: 'FStreamableTextureResource::CreationFlags', d: 'Runtime\\Engine\\Private\\Rendering\\', f: 'StreamableTextureResource.cpp', l: 113, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\Rendering\\StreamableTextureResource.cpp',
+          n: '普通 <code>UTexture2D</code> 创建标志包含 <code>TexCreate_ShaderResource</code>;这是它后来能建立 SRV 并被 shader 采样的资格。' }
+      ]
+    },
+    {
+      name: '2 · FTextureResource → D3D12 纹理与上传', chip: ['t-render', '渲染线程 / RHI'], src: 'Engine / RHI / D3D12RHI',
+      keynote: '这个 transient 例子没有预构造 <code>FTexture2DResourceMem</code>:<code>FRHITextureCreateDesc::BulkData</code> 为空。于是 UE 先分配带 <code>ShaderResource</code> 标志的 DEFAULT heap 纹理,再走 lock/unlock 上传 mip。D3D12 的 CPU 可写内存来自 FastAllocator 的 UPLOAD 页;unlock 记录 <code>CopyTextureRegion</code> 更新,需要时把更新命令延迟到 RHIThread。texture 创建阶段同时建立 SRV view,后续 draw 绑定的是这个 view,不是每次重造纹理。',
+      rows: [
+        { s: 'FStreamableTextureResource::InitRHI', d: 'Runtime\\Engine\\Private\\Rendering\\', f: 'StreamableTextureResource.cpp', l: 166, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\Rendering\\StreamableTextureResource.cpp',
+          n: '在 render thread 刷 sampler,调用 <code>CreateTexture()</code>,之后更新 texture reference;真正的 RHI 创建发生在此阶段。' },
+        { s: 'FTexture2DResource::CreateTexture', d: 'Runtime\\Engine\\Private\\Rendering\\', f: 'Texture2DResource.cpp', l: 104, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\Rendering\\Texture2DResource.cpp',
+          n: 'desc 带入 size/format/creation flags 和 <code>ResourceMem</code>;本例随后因 <code>ResourceMem == nullptr</code> 走 132-142 的逐 mip <code>RHILockTexture2D → GetData → RHIUnlockTexture2D</code>。' },
+        { s: 'FD3D12DynamicRHI::CreateD3D12Texture', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 830, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '把 RHI desc 转成 D3D12 resource desc,决定默认 heap 初始 state,调用 texture allocator,完成 <code>FD3D12Texture</code> 后调用 <code>CreateViews()</code>。本例的 2D 路径经 SafeCreateTexture2D 到 texture pool。' },
+        { s: 'SafeCreateTexture2D', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 760, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '本例 RHICreateTexture 未传外部 ResourceAllocator;DEFAULT heap 分支调用 GetTextureAllocator().AllocateTexture。' },
+        { s: 'FD3D12TextureAllocatorPool::AllocateTexture', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Allocation.cpp', l: 1690, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Allocation.cpp',
+          n: '按 D3D12 flags 判别 render target 与 read-only,算 allocation size/alignment 后选 pool allocator。构造函数把策略设为 kPlacedResource (D3D12Allocation.cpp:1618);本例无 RT/UAV flags,因此进入 ReadOnly 或 ReadOnly4K 池。' },
+        { s: 'FD3D12PoolAllocator::AllocateResource', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12PoolAllocator.cpp', l: 285, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12PoolAllocator.cpp',
+          n: 'Windows 下 pool 使用 kPlacedResource 策略;满足不共享、未超 MaxAllocationSize、alignment 可放入池,且未被 r.D3D12.UseCommittedTexturesNV 在 NVIDIA 上强制绕过时,池内分支在 390 调 CreatePlacedResource (该 CVar 源码默认 0)。若不走池内分配,池外可能因 allocation tracking/UAV workaround 创建专用 heap + placed resource,否则调 CreateCommittedResource;实际输入尺寸/运行时开关未采集,不断言本机本次落在哪条支路。' },
+        { s: 'FD3D12Texture::Lock', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 1689, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '写锁从 <code>GetDefaultFastAllocator()</code> 申请对齐 upload 区域,返回映射地址供 <code>GetData</code> 写入;它不是在 DEFAULT heap 上直接 Map 主 texture。' },
+        { s: 'FD3D12Texture::UnlockInternal', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 1955, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '构造 upload footprint;若 <code>ShouldDeferCmdListOperation</code> 为真,记录 <code>FRHICommandUpdateTexture</code> 给 RHIThread,否则直接 <code>UpdateTexture</code>。unlock 表示复制已记录/排队,不表示 GPU copy 已完成。' },
+        { s: 'FD3D12Texture::UpdateTexture', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 1828, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '用 upload buffer footprint 作为 source,对目标 mip 记录 D3D12 copy 与所需 resource-state transition。GPU 在之后执行该命令。' },
+        { s: 'FD3D12Texture::CreateViews', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Texture.cpp', l: 1421, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Texture.cpp',
+          n: '依据纹理 flags 建立 SRV descriptor;UTexture2D 创建标志含 <code>ShaderResource</code>,所以这张输入 texture 有可供 Pixel Shader 读取的 view。' }
+      ]
+    },
+    {
+      name: '3 · SRV/采样器绑定与像素着色器采样', chip: ['t-rhi', 'RHI / D3D12'], src: 'TPViewport Global Shader / RHI / D3D12RHI',
+      keynote: '每次 viewport Draw 时,GT 从 <code>FTextureResource</code> 取 <code>TextureRHI</code> 并复制到引用计数型 <code>FTextureRHIRef</code>,再按值捕获进 render command。RenderThread 打开输出 RT pass、选 PSO 并设 shader 参数。<code>SetTextureParameter</code> 分别设置 texture slot 与 sampler slot;D3D12 把 FRHITexture 找回 <code>FD3D12Texture</code>,取其既有 SRV,记入状态缓存。draw 之前 ApplyState 才会确保读取状态、复制 SRV descriptor 到 shader-visible heap 并设置 root descriptor table。',
+      rows: [
+        { s: 'FSimpleRenderer::Render', d: 'Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\', f: 'SimpleShader.cpp', l: 166, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\SimpleShader.cpp',
+          n: 'GT 读取 <code>InputTextureResource-&gt;TextureRHI</code>,存进 <code>FTextureRHIRef</code>,lambda 按值捕获后 enqueue。ref 保住 RHI 对象生命期,但如果 GT 读取时它仍无效,捕获的就是 invalid ref。' },
+        { s: 'DrawTestShaderRenderTarget_RenderThread', d: 'Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\', f: 'SimpleShader.cpp', l: 99, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\SimpleShader.cpp',
+          n: 'RenderThread 检查捕获的 ref;无效时退回 <code>GWhiteTexture</code>。当前 Render() 固定传 <code>nType=1</code>,并绑定 <code>RenderTarget</code> 为输出。' },
+        { s: 'FSimpleShaderPS::SetParameters', d: 'Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\', f: 'SimpleShader.h', l: 63, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\SimpleShader.h',
+          n: '用 <code>TStaticSamplerState&lt;SF_Bilinear, AM_Clamp&gt;</code> 设双线性/Clamp sampler,并把输入 <code>FRHITexture*</code> 传给 <code>SetTextureParameter</code>。' },
+        { s: 'MainPS', d: 'Plugins\\TPViewport\\Shaders\\Private\\', f: 'SimpleShader.usf', l: 47, a: SITE.project + '\\Plugins\\TPViewport\\Shaders\\Private\\SimpleShader.usf',
+          n: '<code>m_nType == 1</code> 时执行 <code>InputTexture.Sample(InputTextureSampler, InUV)</code>,结果写到 <code>SV_Target0</code>;VS 按 SV_VertexID 生成三角形位置与 UV。' },
+        { s: 'SetTextureParameter', d: 'Runtime\\RenderCore\\Public\\', f: 'ShaderParameterUtils.h', l: 248, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\RenderCore\\Public\\ShaderParameterUtils.h',
+          n: '这版 legacy helper 展开为 texture 参数 <code>RHICmdList.SetShaderTexture</code> 加 sampler 参数 <code>SetSamplerParameter</code>;shader 参数索引来自编译 shader 的 ParameterMap。' },
+        { s: 'FD3D12CommandContext::RHISetShaderTexture', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Commands.cpp', l: 873, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Commands.cpp',
+          n: '<code>RetrieveTexture</code> → <code>GetShaderResourceView()</code> → <code>StateCache.SetShaderResourceView()</code>。绑定的是纹理的 SRV view,不是 GPUVA。' },
+        { s: 'FD3D12StateCache::ApplyState', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12StateCache.cpp', l: 392, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12StateCache.cpp',
+          n: 'draw 前应用脏状态;SRV cache 交给 DescriptorCache,只重绑变化的资源槽。' },
+        { s: 'FD3D12DescriptorCache::SetSRVs', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12DescriptorCache.cpp', l: 415, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12DescriptorCache.cpp',
+          n: '读取 SRV offline CPU handle,依据 shader stage 求访问 state 并排 transition,将 descriptor 复制到当前 shader-visible CBV/SRV/UAV heap,最后 <code>SetGraphicsRootDescriptorTable</code>。root signature 是 descriptor table 布局;SRV 才指向具体纹理 view。' }
+      ]
+    },
+    {
+      name: '4 · Draw、GPU queue、Canvas 输出与读回', chip: ['t-rhi', 'D3D12 / 提交'], src: 'RHI CommandList / D3D12 Submission / Engine Canvas',
+      keynote: '<code>RHICmdList.DrawIndexedPrimitive</code> 在非 bypass 情况下先录成 RHI command;D3D12 执行时提交资源表/常量,ApplyState 后调用 <code>DrawIndexedInstanced</code> 录进 native command list。<code>FD3D12Queue::ExecutePayload</code> 随后把关闭的列表交给 command queue 并 signal fence;GPU 执行是异步的。pass 把像素写到另一个 RenderTarget,之后 Canvas 的 tile 再把它显示到 viewport。最后代码还会同步读取 RenderTarget 像素并写文件,这是 GPU→CPU 回读支线。',
+      rows: [
+        { s: 'FRHICommandList::DrawIndexedPrimitive', d: 'Runtime\\RHI\\Public\\', f: 'RHICommandList.h', l: 3564, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\RHI\\Public\\RHICommandList.h',
+          n: 'bypass 时直接转给 RHI context,否则分配 <code>FRHICommandDrawIndexedPrimitive</code>;是否经 RHIThread 取决于运行配置。' },
+        { s: 'FD3D12CommandContext::RHIDrawIndexedPrimitive', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Commands.cpp', l: 1651, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Commands.cpp',
+          n: '提交 graphics resource tables 与常量,调用 <code>StateCache.ApplyState</code>,最终 <code>GraphicsCommandList()-&gt;DrawIndexedInstanced</code>。这才是 native D3D12 draw 记录点。' },
+        { s: 'FD3D12Queue::ExecutePayload', d: 'Runtime\\D3D12RHI\\Private\\', f: 'D3D12Submission.cpp', l: 743, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\D3D12RHI\\Private\\D3D12Submission.cpp',
+          n: '把关闭的 native command lists 交给 <code>ID3D12CommandQueue::ExecuteCommandLists</code>,再记录 completion fence value。CPU/RHI 已提交并不表示 GPU 已跑完;upload page 等待 fence 完成后才可安全复用。' },
+        { s: 'FViewport::Draw → Canvas.Flush_GameThread', d: 'Runtime\\Engine\\Private\\', f: 'UnrealClient.cpp', l: 1770, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\UnrealClient.cpp',
+          n: '插件 Draw 返回后在 :1852 flush Canvas;默认 CVar=1 时 Canvas tile 使用输出 RenderTarget 并铺满 viewport。这个合成 draw 与前面的 SimpleShader pass 是两次不同 draw。' },
+        { s: 'FSimpleRenderer::SaveRenderTargetToFile', d: 'Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\', f: 'SimpleShader.cpp', l: 311, a: SITE.project + '\\Plugins\\TPViewport\\Source\\TPViewport\\SimpleShader\\SimpleShader.cpp',
+          n: '每次插件 Draw 都调用;通过 <code>ReadPixels</code> 读回 CPU、压成 PNG 并保存。<code>FRenderTarget::ReadPixels</code> enqueue ReadSurfaceData 后调用 <code>FlushRenderingCommands()</code>,所以这是明确的同步/读回成本。输入和输出 FileName 都是 <code>data\\Result.PNG</code>,因此新 viewport 会把上一轮输出重新作为输入。' },
+        { s: 'FRenderTarget::ReadPixels', d: 'Runtime\\Engine\\Private\\', f: 'UnrealClient.cpp', l: 60, a: 'D:\\UnrealEngine\\Engine\\Source\\Runtime\\Engine\\Private\\UnrealClient.cpp',
+          n: 'ReadPixels 排队 <code>RHICmdList.ReadSurfaceData</code> 并 flush rendering commands;它不是纹理采样本身,而是 render target 到 CPU 的结果取回。' }
+      ]
+    }
+  ],
+  notes: [
+    { k: 'fact', h: '默认运行分支',
+      t: '<code>r.MyTest</code> 默认是 1:InTexture → SimpleShader PS → RenderTarget → Canvas tile。设为 2 时跳过 SimpleShader pass,Canvas 直接拿 <code>InTexture-&gt;GetResource()</code> 作 tile texture;设为 0 时画的是默认白纹理三角形。无论分支如何,Draw 末尾目前都调用 SaveRenderTargetToFile。' },
+    { k: 'fact', h: '不是 BasePass 路线',
+      t: '<code>FRenderTestViewportClient::Draw</code> 覆盖基类实现且不调用 Super:这里不会构造 <code>FSceneViewFamily</code>,也不会进 <code>FDeferredShadingSceneRenderer</code>。它用的是 Canvas 和自定义 Global Shader。' },
+    { k: 'infer', h: '首帧资源就绪风险',
+      t: '<code>UpdateResource()</code> 在 GT 创建/设置 resource 后才 enqueue render-thread Init;随后 Draw 又在 GT 立即读取 <code>TextureRHI</code>。若某次 Draw 早于该 InitRHI 完成,捕获值会是 invalid,RT helper 会用白纹理兜底。静态代码显示存在这条分支,当前是否能在实际启动顺序触发仍未做运行时验证。' },
+    { k: 'fact', h: '反馈缩小的静态原因',
+      t: '自定义 pass 用 <code>DontLoad_Store</code>,几何位置只覆盖 NDC 中心 <code>-0.5..0.5</code> 的三角形,不是全屏三角形;末尾又把输出读回覆盖同一 <code>Result.PNG</code>。下次构造新的 client 时会把上一轮已被三角形裁切过的结果重新载为输入,形成图像逐轮缩小的反馈路径。未在本次运行时复现。' },
+    { k: 'compare', h: 'SnowEngine 概念映射',
+      t: '输入纹理的 SRV + sampler 对应 descriptor heap 中的 SRV/sampler 绑定;Global Shader pass 对应一次 RenderLayer/technique draw。UE 额外插入 FRHITexture 抽象、参数映射/状态缓存和可选 RHIThread,所以不要把 <code>SetTextureParameter</code> 当成一次原生 D3D12 API 调用。' }
   ]
 }
 ];
 
 /* ============================================================
-   渲染器
+   渲染器 —— 以下不含内容数据
    ============================================================ */
 
-function esc(s) { return String(s); }
-
-function rowHtml(r) {
-  var dir = r.d ? '<span class="dir">' + r.d + '</span>' : '';
-  return '<tr>'
-    + '<td class="sym">' + r.s + '</td>'
-    + '<td class="loc">' + dir + '<b>' + r.f + '</b><span class="ln">:' + r.l + '</span>'
-    + '<button class="cp" data-copy="' + r.a + ':' + r.l + '">复制</button></td>'
-    + '<td class="note">' + r.n + '</td>'
-    + '</tr>';
-}
-
-function sectionHtml(sec, i) {
-  var rows = sec.rows.map(rowHtml).join('');
-  var n = sec.rows.length;
-  return '<section class="grp" id="sec-' + i + '">'
-    + '<h2><span class="idx">' + String(i + 1).padStart(2, '0') + '</span>'
-    + '<span class="threadtag ' + sec.chip[0] + '">' + sec.chip[1] + '</span>'
-    + sec.name
-    + '<span class="cnt">' + n + ' 条书签 · ' + sec.src + '</span></h2>'
-    + '<div class="keynote">' + sec.keynote + '</div>'
-    + '<div class="tblwrap"><table>'
-    + '<colgroup><col class="c-sym"><col class="c-loc"><col class="c-note"></colgroup>'
-    + '<thead><tr><th>书签</th><th>位置(文件:行)</th><th>角色</th></tr></thead>'
-    + '<tbody>' + rows + '</tbody>'
-    + '</table></div>'
-    + '</section>';
-}
-
-function flowHtml(p) {
-  return '<div class="flow">'
-    + '<div class="flow-head"><span>' + p.flowHead + '</span>'
-    + '<span class="legend"><i class="gt">■ 游戏线程</i><i class="tg">■ TaskGraph</i><i class="rt">■ 渲染线程</i></span></div>'
-    + '<pre>' + p.flow + '</pre></div>';
-}
-
-function bookmarkCount(p) {
-  return p.sections.reduce(function (a, s) { return a + s.rows.length; }, 0);
-}
-
-function postView(p) {
-  var idx = POSTS.indexOf(p);
-  var prev = POSTS[idx - 1], next = POSTS[idx + 1];
-  var toc = p.sections.map(function (s, i) {
-    return '<a data-scroll="sec-' + i + '">' + (i + 1) + ' · ' + s.name + '</a>';
-  }).join('');
-
-  var nav = '<div class="post-nav">'
-    + (prev ? '<a class="prev" href="#/post/' + prev.id + '"><span class="dir-label">← 上一篇</span><span class="t">' + prev.title + '</span></a>' : '<span></span>')
-    + (next ? '<a class="next" href="#/post/' + next.id + '"><span class="dir-label">下一篇 →</span><span class="t">' + next.title + '</span></a>' : '<span></span>')
-    + '</div>';
-
-  var tagPills = p.tags.map(function (t) { return '<span class="pill">' + t + '</span>'; }).join('');
-
-  return '<div class="view post-wrap">'
-    + '<div style="min-width:0;">'
-    + '<a class="crumb" href="#/">← 全部文章</a>'
-    + '<article class="post">'
-    + '<h1>' + p.title + '</h1>'
-    + '<div class="post-meta"><time>' + p.date + '</time><span class="card-tags">' + tagPills + '</span></div>'
-    + '<p class="post-lead">' + p.lead + '</p>'
-    + flowHtml(p)
-    + '<details class="toc-details" open><summary>本页目录</summary><div class="toc-details-inner">' + toc + '</div></details>'
-    + p.sections.map(sectionHtml).join('')
-    + '<div class="notes"><h2>关联笔记</h2><ul>'
-    + p.notes.map(function (x) { return '<li>' + x + '</li>'; }).join('')
-    + '</ul></div>'
-    + nav
-    + '</article>'
-    + '</div>'
-    + '<aside class="toc-aside"><div class="toc-box"><div class="toc-title">本文目录</div>' + toc + '</div></aside>'
-    + '</div>';
-}
-
-function cardHtml(p) {
-  var tagPills = p.tags.map(function (t) { return '<span class="pill">' + t + '</span>'; }).join('');
-  var secs = p.sections.length;
-  return '<article class="card">'
-    + '<div class="card-meta"><time>' + p.date + '</time><div class="card-tags">' + tagPills + '</div></div>'
-    + '<h2 class="card-title"><a href="#/post/' + p.id + '">' + p.title + '</a></h2>'
-    + '<p class="card-ex">' + p.excerpt + '</p>'
-    + '<div class="card-foot"><span>' + bookmarkCount(p) + ' 条书签 · ' + secs + ' 个分组</span><span class="go">阅读全文 →</span></div>'
-    + '</article>';
-}
-
-function allTags() {
-  var seen = {};
-  POSTS.forEach(function (p) { p.tags.forEach(function (t) { seen[t] = 1; }); });
-  return Object.keys(seen);
-}
-
-var filterState = { q: '', tags: {} };
-
-function filteredPosts() {
-  return POSTS.filter(function (p) {
-    var hay = (p.title + ' ' + p.excerpt + ' ' + p.tags.join(' ')).toLowerCase();
-    if (filterState.q && hay.indexOf(filterState.q) === -1) return false;
-    for (var t in filterState.tags) {
-      if (filterState.tags[t] && p.tags.indexOf(t) === -1) return false;
-    }
-    return true;
-  });
-}
-
-function homeView() {
-  var total = POSTS.reduce(function (a, p) { return a + bookmarkCount(p); }, 0);
-  var latest = POSTS.map(function (p) { return p.date; }).sort().reverse()[0];
-  var chips = allTags().map(function (t) {
-    return '<span class="tag-chip" data-tag="' + t + '">' + t + '</span>';
-  }).join('');
-
-  return '<div class="view">'
-    + '<div class="hero">'
-    + '<h1>UE 源码研究笔记</h1>'
-    + '<p class="tagline">基于本地 UE 5.2.1 源检出(<code>D:\\UnrealEngine</code>)的调用链考古:每个调查主题是一篇文章,每行书签可一键复制绝对 <code>路径\\文件:行号</code>,粘贴到 VS 直接跳转。</p>'
-    + '<div class="stats">'
-    + '<div class="stat"><b>' + POSTS.length + '</b><span>篇文章</span></div>'
-    + '<div class="stat"><b>' + total + '</b><span>条源码书签</span></div>'
-    + '<div class="stat"><b>' + latest + '</b><span>最近更新</span></div>'
-    + '</div>'
-    + '<div class="toolbar"><input id="q" type="text" placeholder="搜索标题 / 摘要 / 标签…"><div class="tagbar" id="tagbar">' + chips + '</div></div>'
-    + '</div>'
-    + '<div class="section-label">文 章</div>'
-    + '<div class="post-list" id="postList"></div>'
-    + '<section class="about"><h2>关于 · 记录规则</h2><ul>'
-    + '<li>本站是源码调查的长期记录:每条<b>已验证</b>的调用链 = 一篇文章;新调查追加新文章,不散落其他文件。</li>'
-    + '<li>行格式固定:符号 + 可复制的绝对 <code>路径\\文件:行号</code>(VS Ctrl+G 友好)+ 角色注记(控制流 / 数据所有权 / 线程)。</li>'
-    + '<li>明确区分"源码验证 / 推断 / 未验证运行时";调试栈行号与真实语句存在漂移时以验证结果为准。</li>'
-    + '<li>纯静态单文件,无框架无依赖,双击即看;行号对应本地 UE 5.2.1 检出,引擎更新后以符号名为准重新定位。</li>'
-    + '</ul></section>'
-    + '</div>';
-}
-
-function renderList() {
-  var list = document.getElementById('postList');
-  if (!list) return;
-  var posts = filteredPosts();
-  list.innerHTML = posts.length
-    ? posts.map(cardHtml).join('')
-    : '<div class="empty">没有匹配的文章,换个关键词试试。</div>';
-}
-
-function bindHome() {
-  filterState = { q: '', tags: {} };
-  var q = document.getElementById('q');
-  var bar = document.getElementById('tagbar');
-  if (q) q.addEventListener('input', function () { filterState.q = q.value.trim().toLowerCase(); renderList(); });
-  if (bar) bar.addEventListener('click', function (e) {
-    var chip = e.target.closest('.tag-chip');
-    if (!chip) return;
-    var t = chip.getAttribute('data-tag');
-    filterState.tags[t] = !filterState.tags[t];
-    chip.classList.toggle('on', filterState.tags[t]);
-    renderList();
-  });
-  renderList();
-}
-
-/* ---------- 路由 ---------- */
-
+var THREADS = {
+  gt:  { name: '游戏线程',  en: 'GameThread' },
+  tg:  { name: 'TaskGraph', en: '' },
+  rt:  { name: '渲染线程',  en: 'RenderThread' },
+  rhi: { name: 'RHI 线程',  en: 'RHIThread' },
+  lg:  { name: '逻辑',      en: '' }
+};
+var CHIP_KEY = { 't-game': 'gt', 't-graph': 'tg', 't-render': 'rt', 't-rhi': 'rhi', 't-logic': 'lg' };
+var NOTE_KIND = {
+  fact:    { label: '源码核对', cls: '' },
+  link:    { label: '关联', cls: '' },
+  compare: { label: '对比', cls: '' },
+  infer:   { label: '推断 · 未验证', cls: ' infer' }
+};
 var LEGACY = {
   '#tab-render-command': '#/post/render-command-chain',
   '#tab-init-resource': '#/post/init-resource-chain'
 };
+var ICON = {
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.2M12 20.3v2.2M4.6 4.6l1.5 1.5M17.9 17.9l1.5 1.5M1.5 12h2.2M20.3 12h2.2M4.6 19.4l1.5-1.5M17.9 6.1l1.5-1.5"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+};
 
-function renderSiteNav() {
-  var el = document.getElementById('siteNav');
-  if (!el) return;
-  var current = (location.hash.match(/^#\/post\/([\w-]+)/) || [])[1];
-  var items = POSTS.map(function (p) {
-    return '<a class="nav-item' + (p.id === current ? ' on' : '') + '" href="#/post/' + p.id + '">'
-      + '<span class="nav-date">' + p.date + '</span>' + (p.navTitle || p.title) + '</a>';
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function stripTags(h) {
+  return String(h).replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+}
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function postById(id) {
+  for (var i = 0; i < POSTS.length; i++) if (POSTS[i].id === id) return POSTS[i];
+  return null;
+}
+function postName(p) { return p.navTitle || stripTags(p.title); }
+function thKey(sec) { return CHIP_KEY[sec.chip && sec.chip[0]] || 'lg'; }
+function bookmarkCount(p) { return p.sections.reduce(function (a, s) { return a + s.rows.length; }, 0); }
+
+/* 阅读时长按中文约 400 字/分钟粗估,只统计导语、分组说明、书签注记和笔记 */
+function readMinutes(p) {
+  var parts = [p.lead || ''];
+  p.sections.forEach(function (s) {
+    parts.push(s.keynote || '');
+    s.rows.forEach(function (r) { parts.push(r.n || ''); });
+  });
+  (p.notes || []).forEach(function (n) { parts.push(typeof n === 'string' ? n : (n.t || '')); });
+  var chars = stripTags(parts.join(' ')).replace(/\s+/g, '').length;
+  return Math.max(1, Math.round(chars / 400));
+}
+/* 头部统计行:书签、分组;旧字符串格式的 flow 没有结构,只显示前两项 */
+function statsHtml(p) {
+  var items = [['书签', bookmarkCount(p)], ['分组', p.sections.length]];
+  if (Array.isArray(p.flow)) {
+    items.push(['调用步骤', p.flow.filter(function (it) { return it.x; }).length]);
+    items.push(['线程泳道', p.flow.filter(function (it) { return it.lane; }).length]);
+  }
+  return '<ul class="stats">' + items.map(function (it) {
+    return '<li><span class="fig">' + it[1] + '</span><span class="cap">' + it[0] + '</span></li>';
+  }).join('') + '</ul>';
+}
+
+/* ---------- 书签行 ---------- */
+
+/* 限定名前缀弱化、方法名突出;:: 后允许断行 */
+function symHtml(s) {
+  var i = s.lastIndexOf('::');
+  var pre = i > 0 ? s.slice(0, i + 2) : '';
+  if (pre && !/^[\w:~]+$/.test(pre)) pre = '';
+  var name = pre ? s.slice(i + 2) : s;
+  var kw = pre ? null : /^(class|struct)\s+/.exec(name);
+  if (kw) name = name.slice(kw[0].length);
+  return (kw ? '<span class="q">' + esc(kw[0]) + '</span>' : '')
+    + (pre ? '<span class="q">' + esc(pre).replace(/::/g, '::<wbr>') + '</span>' : '')
+    + esc(name);
+}
+
+/* 目录一律从绝对路径推出,保证两种写法的 d 字段显示一致 */
+function relDir(r) {
+  var a = r.a || '';
+  var roots = [SITE.root + '\\Engine\\Source\\', SITE.root + '\\', SITE.project + '\\'];
+  for (var i = 0; i < roots.length; i++) {
+    if (a.indexOf(roots[i]) === 0) {
+      var rest = a.slice(roots[i].length);
+      return rest.slice(0, rest.lastIndexOf('\\') + 1);
+    }
+  }
+  return r.d || '';
+}
+function isOwn(r) { return !!r.a && r.a.indexOf(SITE.project + '\\') === 0; }
+
+function locButton(r) {
+  var copy = r.a + ':' + r.l;
+  return '<button type="button" class="loc" data-copy="' + esc(copy) + '" title="复制 ' + esc(copy) + '">'
+    + '<span class="f">' + esc(r.f) + '<span class="ln">:' + r.l + '</span></span>'
+    + '<span class="cp">复制</span></button>';
+}
+
+function markHtml(r, si, ri) {
+  var dir = relDir(r);
+  return '<li class="mark" id="m-' + si + '-' + ri + '">'
+    + '<div class="mark-loc">'
+    +   '<div class="sym">' + symHtml(r.s)
+    +     (isOwn(r) ? '<span class="own" title="本仓库的代码,不是引擎源码">本项目</span>' : '') + '</div>'
+    +   (dir ? '<div class="dir">' + esc(dir).replace(/\\/g, '\\<wbr>') + '</div>' : '')
+    +   locButton(r)
+    + '</div>'
+    + '<div class="note">' + (r.v ? '<span class="kind infer">' + esc(r.v) + '</span>' : '') + r.n + '</div>'
+    + '</li>';
+}
+
+function sectionHtml(sec, si) {
+  return '<section class="sec th-' + thKey(sec) + '" id="sec-' + si + '">'
+    + '<header class="sec-head">'
+    +   '<span class="sec-ix" aria-hidden="true">' + pad2(si + 1) + '</span>'
+    +   '<div>'
+    +     '<h2 class="sec-title">' + esc(sec.name) + '</h2>'
+    +     '<div class="sec-sub"><span class="chip">' + esc(sec.chip[1]) + '</span>'
+    +       (sec.src ? '<span class="src">' + esc(sec.src) + '</span>' : '')
+    +       '<span>' + sec.rows.length + ' 条书签</span></div>'
+    +   '</div>'
+    + '</header>'
+    + (sec.keynote ? '<p class="keynote">' + sec.keynote + '</p>' : '')
+    + '<ol class="marks">' + sec.rows.map(function (r, ri) { return markHtml(r, si, ri); }).join('') + '</ol>'
+    + '</section>';
+}
+
+/* ---------- 调用链总览 ---------- */
+
+function parseAt(at) {
+  var m = /^(.*?):(\d+)(.*)$/.exec(at || '');
+  return m ? { f: m[1], l: +m[2], lines: m[2] + m[3] } : null;
+}
+
+function flowIndex(p) {
+  var idx = { bySym: {}, byLoc: {}, rows: {} };
+  p.sections.forEach(function (sec, si) {
+    sec.rows.forEach(function (r, ri) {
+      var id = 'm-' + si + '-' + ri, k = r.f + ':' + r.l;
+      idx.rows[id] = r;
+      if (!(r.s in idx.bySym)) idx.bySym[r.s] = id;
+      if (!(k in idx.byLoc)) idx.byLoc[k] = id;
+    });
+  });
+  return idx;
+}
+
+/* 第 i 步之后,L 层是否还有同级步骤(决定竖线 / ├ / └) */
+function continues(S, i, L) {
+  for (var j = i + 1; j < S.length; j++) {
+    var dj = S[j].d || 0;
+    if (dj < L) return false;
+    if (dj === L) return true;
+  }
+  return false;
+}
+
+/* 在 :: . -> 之后、( 之前给出断行点,窄屏上长标识符不会从中间断开 */
+function codeHtml(x) {
+  return esc(x)
+    .replace(/::/g, '::<wbr>')
+    .replace(/-&gt;/g, '-&gt;<wbr>')
+    .replace(/\.(?=\w)/g, '.<wbr>')
+    .replace(/\((?=\w)/g, '<wbr>(')
+    .replace(/→/g, '<span class="arr">→</span>');
+}
+
+function stepLink(p, st, idx) {
+  if (st.href) {
+    var m = /^#\/post\/([\w-]+)/.exec(st.href), other = m && postById(m[1]);
+    return { href: st.href, title: other ? '打开《' + postName(other) + '》' : '', go: st.go || '打开' };
+  }
+  var id = null;
+  if (st.row && idx.bySym[st.row]) id = idx.bySym[st.row];
+  else if (st.sec != null && p.sections[st.sec]) id = 'sec-' + st.sec;
+  else {
+    var pa = parseAt(st.at);
+    if (pa) id = idx.byLoc[pa.f + ':' + pa.l] || null;
+  }
+  if (!id) return null;
+  if (id.indexOf('sec-') === 0) {
+    return { href: '#/post/' + p.id + '/' + id, title: '跳到第 ' + pad2(st.sec + 1) + ' 组书签', go: st.go || '见第 ' + pad2(st.sec + 1) + ' 组' };
+  }
+  var r = idx.rows[id];
+  return { href: '#/post/' + p.id + '/' + id, title: '跳到书签 ' + r.s + '(' + r.f + ':' + r.l + ')', go: st.at ? '' : (st.go || '见书签') };
+}
+
+function laneHtml(p, lane, idx) {
+  var S = lane.steps, t = THREADS[lane.key] || THREADS.lg, lastFile = '';
+  var out = '<div class="lane th-' + (THREADS[lane.key] ? lane.key : 'lg') + '">'
+    + '<div class="lane-head"><span class="nm">' + esc(t.name) + '</span>'
+    + (t.en ? '<span class="en">' + esc(t.en) + '</span>' : '')
+    + (lane.sub ? '<span class="sub">' + esc(lane.sub) + '</span>' : '')
+    + '</div>';
+  S.forEach(function (st, i) {
+    var d = st.d || 0, guides = '';
+    for (var L = 1; L <= d; L++) {
+      var kind = L < d ? (continues(S, i, L) ? 'pipe' : '') : (continues(S, i, d) ? 'tee' : 'elbow');
+      guides += '<span class="g ' + kind + '"></span>';
+    }
+    var at = '';
+    if (st.at) {
+      var pa = parseAt(st.at);
+      at = pa && pa.f === lastFile ? ':' + pa.lines : st.at;   /* 同文件连续出现时只写行号 */
+      if (pa) lastFile = pa.f;
+    }
+    var x = Array.isArray(st.x) ? st.x.map(codeHtml).join(' <span class="arr">→</span> ') : codeHtml(st.x);
+    var link = stepLink(p, st, idx);
+    var body = '<span class="guides">' + guides + '</span><span class="step-body">'
+      + '<span class="x">' + (st.key ? '<span class="key-mark" aria-hidden="true"></span>' : '') + x + '</span>'
+      + (at ? '<span class="at">' + esc(at) + '</span>' : '')
+      + (st.c ? '<span class="c">' + esc(st.c) + '</span>' : '')
+      + (link && link.go ? '<span class="go">' + esc(link.go) + ' →</span>' : '')
+      + '</span>';
+    var cls = 'step' + (st.key ? ' key' : '');
+    out += link
+      ? '<a class="' + cls + '" href="' + esc(link.href) + '"' + (link.title ? ' title="' + esc(link.title) + '"' : '') + '>' + body + '</a>'
+      : '<div class="' + cls + '">' + body + '</div>';
+  });
+  return out + '</div>';
+}
+
+function flowHtml(p) {
+  if (!p.flow) return '';
+  var head = '<div class="flow-head"><h2>' + esc(p.flowHead || '调用链总览') + '</h2>';
+  if (typeof p.flow === 'string') {
+    return '<section class="flow" id="flow">' + head + '</div><pre class="legacy">' + p.flow + '</pre></section>';
+  }
+  var idx = flowIndex(p), html = '', lane = null;
+  function flush() { if (lane && lane.steps.length) html += laneHtml(p, lane, idx); lane = null; }
+  p.flow.forEach(function (it) {
+    if (it.lane) {
+      flush();
+      lane = { key: it.lane, sub: it.sub, steps: [] };
+    } else if (it.cross) {
+      flush();
+      html += '<div class="cross"><span class="k">跨线程</span><span class="t">' + codeHtml(it.cross) + '</span>'
+        + (it.href ? '<a href="' + esc(it.href) + '">' + esc(it.go || '详情') + ' →</a>' : '') + '</div>';
+    } else {
+      if (!lane) lane = { key: 'gt', steps: [] };
+      lane.steps.push(it);
+    }
+  });
+  flush();
+  return '<section class="flow" id="flow">' + head + '<span class="hint">带虚线下划线的位置可以点,跳到对应书签</span></div>'
+    + '<div class="flow-body">' + html + '</div></section>';
+}
+
+function lanesOf(p) {
+  var out = [];
+  if (Array.isArray(p.flow)) {
+    p.flow.forEach(function (it) { if (it.lane && out[out.length - 1] !== it.lane) out.push(it.lane); });
+  }
+  return out;
+}
+
+/* ---------- 文章页 ---------- */
+
+function tocItems(p) {
+  var base = '#/post/' + p.id + '/', items = [];
+  if (p.flow) {
+    items.push('<li><a data-anchor="flow" href="' + base + 'flow"><span class="dot plain"></span><span>' + esc(p.flowHead || '调用链总览') + '</span></a></li>');
+  }
+  p.sections.forEach(function (s, i) {
+    items.push('<li><a class="th-' + thKey(s) + '" data-anchor="sec-' + i + '" href="' + base + 'sec-' + i + '"><span class="dot"></span><span>' + esc(s.name) + '</span></a></li>');
+  });
+  if (p.notes && p.notes.length) {
+    items.push('<li><a data-anchor="notes" href="' + base + 'notes"><span class="dot plain"></span><span>关联笔记</span></a></li>');
+  }
+  return items.join('');
+}
+
+function noteHtml(n) {
+  if (typeof n === 'string') n = { t: n };
+  var k = NOTE_KIND[n.k];
+  return '<li class="note-item' + (n.k === 'infer' ? ' infer' : '') + '">'
+    + '<span class="kind' + (k ? k.cls : '') + '">' + (k ? k.label : '笔记') + '</span>'
+    + '<div class="note-text">' + (n.h ? '<h3>' + esc(n.h) + '</h3>' : '') + n.t + '</div>'
+    + '</li>';
+}
+
+function notesHtml(p) {
+  if (!p.notes || !p.notes.length) return '';
+  return '<section class="notes" id="notes"><h2>关联笔记</h2><ul class="note-list">' + p.notes.map(noteHtml).join('') + '</ul></section>';
+}
+
+function pagerHtml(p) {
+  var i = POSTS.indexOf(p), prev = POSTS[i - 1], next = POSTS[i + 1];
+  if (!prev && !next) return '';
+  return '<nav class="pager" aria-label="上一篇 / 下一篇">'
+    + (prev ? '<a class="prev" href="#/post/' + prev.id + '"><span class="d">← 上一篇</span><span class="t">' + esc(postName(prev)) + '</span></a>' : '')
+    + (next ? '<a class="next" href="#/post/' + next.id + '"><span class="d">下一篇 →</span><span class="t">' + esc(postName(next)) + '</span></a>' : '')
+    + '</nav>';
+}
+
+function postView(p) {
+  var pills = p.tags.map(function (t) { return '<span class="pill">' + esc(t) + '</span>'; }).join('');
+  return '<article class="post">'
+    + '<nav class="crumb" aria-label="当前位置"><a href="#/">全部调查</a><span aria-hidden="true">/</span><span>' + esc(postName(p)) + '</span></nav>'
+    + '<header class="post-head">'
+    +   '<h1 class="post-title">' + p.title + '</h1>'
+    +   '<div class="post-meta"><time>' + esc(p.date) + '</time>'
+    +     '<span>约 ' + readMinutes(p) + ' 分钟阅读</span>'
+    +     '<span class="pills">' + pills + '</span></div>'
+    +   (p.lead ? '<p class="lead">' + p.lead + '</p>' : '')
+    +   statsHtml(p)
+    + '</header>'
+    + '<details class="toc-m"><summary>本页目录</summary><ol>' + tocItems(p) + '</ol></details>'
+    + flowHtml(p)
+    + p.sections.map(sectionHtml).join('')
+    + notesHtml(p)
+    + pagerHtml(p)
+    + '</article>';
+}
+
+/* ---------- 首页 ---------- */
+
+var filterState = { q: '', raw: '', tags: {} };
+var pendingFocus = false;
+
+function allTags() {
+  var seen = {}, out = [];
+  POSTS.forEach(function (p) { p.tags.forEach(function (t) { if (!seen[t]) { seen[t] = 1; out.push(t); } }); });
+  return out;
+}
+function tagOk(p) {
+  for (var t in filterState.tags) if (filterState.tags[t] && p.tags.indexOf(t) === -1) return false;
+  return true;
+}
+function hay(p) {
+  if (!p._hay) {
+    var parts = [p.title, p.excerpt, p.navTitle || '', p.tags.join(' ')];
+    p.sections.forEach(function (s) {
+      parts.push(s.name, s.keynote || '');
+      s.rows.forEach(function (r) { parts.push(r.s, r.f + ':' + r.l, r.n); });
+    });
+    p._hay = stripTags(parts.join(' ')).toLowerCase();
+  }
+  return p._hay;
+}
+
+/* 书签检索:符号 > 文件:行 > 路径 > 注记 */
+function searchHits(q, pool) {
+  var hits = [];
+  pool.forEach(function (p) {
+    p.sections.forEach(function (sec, si) {
+      sec.rows.forEach(function (r, ri) {
+        var score = r.s.toLowerCase().indexOf(q) >= 0 ? 4
+          : (r.f + ':' + r.l).toLowerCase().indexOf(q) >= 0 ? 3
+          : (r.a || '').toLowerCase().indexOf(q) >= 0 ? 2
+          : stripTags(r.n).toLowerCase().indexOf(q) >= 0 ? 1 : 0;
+        if (score) hits.push({ p: p, sec: sec, si: si, r: r, ri: ri, score: score, order: hits.length });
+      });
+    });
+  });
+  return hits.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+}
+
+function hitHtml(h) {
+  return '<li class="hit th-' + thKey(h.sec) + '">'
+    + '<a class="hit-main" href="#/post/' + h.p.id + '/m-' + h.si + '-' + h.ri + '">'
+    +   '<span class="sym">' + symHtml(h.r.s) + '</span>'
+    +   '<span class="where"><span class="dot"></span><span>' + esc(postName(h.p)) + ' · ' + esc(h.sec.name) + '</span></span>'
+    + '</a>'
+    + locButton(h.r)
+    + '</li>';
+}
+
+function lanesPathHtml(p) {
+  var ls = lanesOf(p);
+  if (!ls.length) return '';
+  return '<div class="lanes-path" aria-label="经过的线程">' + ls.map(function (k) {
+    return '<span class="lp th-' + (THREADS[k] ? k : 'lg') + '">' + esc((THREADS[k] || THREADS.lg).name) + '</span>';
+  }).join('<span class="arr" aria-hidden="true">→</span>') + '</div>';
+}
+
+function entryHtml(p) {
+  var pills = p.tags.map(function (t) { return '<span class="pill">' + esc(t) + '</span>'; }).join('');
+  var outline = p.sections.map(function (s, i) {
+    return '<li><a class="th-' + thKey(s) + '" href="#/post/' + p.id + '/sec-' + i + '">'
+      + '<span class="ix">' + pad2(i + 1) + '</span><span class="dot"></span>'
+      + '<span>' + esc(s.name) + '</span><span class="ct">' + s.rows.length + '</span></a></li>';
   }).join('');
-  el.innerHTML = '<a class="nav-home' + (current ? '' : ' on') + '" href="#/">☰ 全部文章</a>'
-    + '<div class="nav-label">文 章 · ' + POSTS.length + '</div>' + items;
+  return '<article class="entry">'
+    + '<div class="entry-side"><time>' + esc(p.date) + '</time><div class="pills">' + pills + '</div></div>'
+    + '<div>'
+    +   '<h2><a href="#/post/' + p.id + '">' + p.title + '</a></h2>'
+    +   '<p class="excerpt">' + p.excerpt + '</p>'
+    +   lanesPathHtml(p)
+    +   '<ol class="outline">' + outline + '</ol>'
+    +   '<div class="entry-foot"><span>' + bookmarkCount(p) + ' 条书签 · ' + p.sections.length + ' 组</span>'
+    +     '<a class="go" href="#/post/' + p.id + '">阅读全文 →</a></div>'
+    + '</div>'
+    + '</article>';
+}
+
+function homeView() {
+  var total = POSTS.reduce(function (a, p) { return a + bookmarkCount(p); }, 0);
+  var latest = POSTS.map(function (p) { return p.date; }).sort().reverse()[0] || '';
+  var chips = allTags().map(function (t) {
+    return '<button type="button" class="tag" data-tag="' + esc(t) + '" aria-pressed="' + (filterState.tags[t] ? 'true' : 'false') + '">' + esc(t) + '</button>';
+  }).join('');
+  return '<div class="home">'
+    + '<section class="hero">'
+    +   '<div class="eyebrow">' + esc(SITE.engine) + ' · 源码调用链考古</div>'
+    +   '<h1>UE 源码研究笔记</h1>'
+    +   '<p>基于本地 ' + esc(SITE.engine) + ' 源码检出(<code>' + esc(SITE.root) + '</code>)的调用链记录。每个调查主题是一篇文章,每条书签都能一键复制绝对 <code>路径\\文件:行号</code>,粘贴到 VS 直接跳转。</p>'
+    +   '<div class="hero-meta"><span><b>' + POSTS.length + '</b>篇调查</span><span><b>' + total + '</b>条源码书签</span><span><b>' + esc(latest) + '</b>最近更新</span></div>'
+    + '</section>'
+    + '<div class="finder">'
+    +   '<label class="search"><span class="sr">搜索文章和书签</span>' + ICON.search
+    +     '<input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="搜索文章、符号或文件名,如 InitResource、TaskGraph.cpp" value="' + esc(filterState.raw) + '">'
+    +     '<kbd title="按 / 聚焦搜索">/</kbd></label>'
+    +   '<div class="tags" id="tagbar" role="group" aria-label="按标签筛选">' + chips + '</div>'
+    + '</div>'
+    + '<section class="results" id="results" hidden></section>'
+    + '<div class="block-label">调查 <span class="n" id="postCount">' + POSTS.length + '</span></div>'
+    + '<div id="entries"></div>'
+    + '<section class="rules"><h2>记录规则</h2><ul>'
+    +   '<li>本站是源码调查的长期记录:每条<b>已验证</b>的调用链 = 一篇文章;新调查追加新文章,不散落其他文件。</li>'
+    +   '<li>行格式固定:符号 + 可复制的绝对 <code>路径\\文件:行号</code>(VS Ctrl+G 友好)+ 角色注记(控制流 / 数据所有权 / 线程)。</li>'
+    +   '<li>明确区分"源码验证 / 推断 / 未验证运行时";调试栈行号与真实语句存在漂移时以验证结果为准。</li>'
+    +   '<li>纯静态单文件,无框架无依赖,双击即看;行号对应本地 UE 5.2.1 检出,引擎更新后以符号名为准重新定位。</li>'
+    + '</ul></section>'
+    + '</div>';
+}
+
+function renderHome() {
+  var entries = document.getElementById('entries');
+  if (!entries) return;
+  var q = filterState.q;
+  var pool = POSTS.filter(tagOk);
+  var shown = q ? pool.filter(function (p) { return hay(p).indexOf(q) >= 0; }) : pool;
+  entries.innerHTML = shown.length
+    ? shown.map(entryHtml).join('')
+    : '<p class="empty">没有匹配的文章。换个关键词,或取消标签筛选。</p>';
+  document.getElementById('postCount').textContent = shown.length;
+
+  var res = document.getElementById('results');
+  if (!q) { res.hidden = true; res.innerHTML = ''; return; }
+  var hits = searchHits(q, pool);
+  res.hidden = false;
+  res.innerHTML = '<div class="block-label">书签 <span class="n">' + hits.length + '</span></div>'
+    + (hits.length
+      ? '<ol class="hits">' + hits.slice(0, 40).map(hitHtml).join('') + '</ol>'
+        + (hits.length > 40 ? '<p class="more">只列出前 40 条。输入更完整的符号名或文件名可以缩小范围。</p>' : '')
+      : '<p class="empty">没有书签包含 “' + esc(filterState.raw) + '”。</p>');
+}
+
+function bindHome() {
+  var q = document.getElementById('q'), bar = document.getElementById('tagbar');
+  q.addEventListener('input', function () {
+    filterState.raw = q.value;
+    filterState.q = q.value.trim().toLowerCase();
+    renderHome();
+  });
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && q.value) { q.value = ''; filterState.raw = ''; filterState.q = ''; renderHome(); }
+  });
+  bar.addEventListener('click', function (e) {
+    var b = e.target.closest('.tag');
+    if (!b) return;
+    var t = b.getAttribute('data-tag');
+    filterState.tags[t] = !filterState.tags[t];
+    b.setAttribute('aria-pressed', filterState.tags[t] ? 'true' : 'false');
+    renderHome();
+  });
+  renderHome();
+  if (pendingFocus) { pendingFocus = false; q.focus(); }
+}
+
+/* ---------- 左侧文章树 ---------- */
+
+function renderSide(cur) {
+  var h = '<a class="home-link' + (cur ? '' : ' on') + '" href="#/">全部调查</a>'
+    + '<div class="side-label">调查 · ' + POSTS.length + '</div>';
+  POSTS.forEach(function (p) {
+    var on = p.id === cur;
+    h += '<div class="tree-post' + (on ? ' on' : '') + '">'
+      + '<a class="tree-title" href="#/post/' + p.id + '"' + (on ? ' aria-current="page"' : '') + '>'
+      +   '<time>' + esc(p.date) + '</time>' + esc(postName(p)) + '</a>'
+      + (on ? '<ol class="tree-secs">' + tocItems(p) + '</ol>' : '')
+      + '</div>';
+  });
+  document.getElementById('side').innerHTML = h;
+}
+
+/* 滚动定位:高亮当前所在的总览 / 分组 / 笔记 */
+function spy() {
+  var p = view.post && postById(view.post);
+  if (!p) return;
+  var ids = [];
+  if (p.flow) ids.push('flow');
+  p.sections.forEach(function (s, i) { ids.push('sec-' + i); });
+  if (p.notes && p.notes.length) ids.push('notes');
+  var active = ids[0];
+  for (var i = 0; i < ids.length; i++) {
+    var el = document.getElementById(ids[i]);
+    if (el && el.getBoundingClientRect().top <= 120) active = ids[i];
+  }
+  var doc = document.documentElement;
+  if (window.innerHeight + window.scrollY >= doc.scrollHeight - 4) active = ids[ids.length - 1];
+  var links = document.querySelectorAll('[data-anchor]');
+  for (var k = 0; k < links.length; k++) links[k].classList.toggle('on', links[k].getAttribute('data-anchor') === active);
+}
+
+/* ---------- 路由:#/ 首页 · #/post/<id> 文章 · #/post/<id>/<锚点> 文章内定位 ---------- */
+
+var view = { post: null };
+var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+function jumpTo(id, smooth) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  var isMark = el.classList.contains('mark');
+  el.scrollIntoView({ behavior: smooth && !reduceMotion ? 'smooth' : 'auto', block: isMark ? 'center' : 'start' });
+  if (isMark) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 }
 
 function route() {
   var h = location.hash || '#/';
   if (LEGACY[h]) { location.replace(LEGACY[h]); return; }
-  renderSiteNav();
-
+  var m = /^#\/post\/([\w-]+)(?:\/([\w-]+))?$/.exec(h);
+  var p = m && postById(m[1]);
   var app = document.getElementById('app');
-  var m = h.match(/^#\/post\/([\w-]+)/);
-  var p = m && POSTS.filter(function (x) { return x.id === m[1]; })[0];
-
   if (p) {
-    app.innerHTML = postView(p);
-    window.scrollTo(0, 0);
+    var same = view.post === p.id;
+    if (!same) {
+      app.innerHTML = postView(p);
+      view.post = p.id;
+      renderSide(p.id);
+      document.title = postName(p) + ' · UE 源码研究笔记';
+    }
+    if (m[2]) jumpTo(m[2], same);
+    else window.scrollTo(0, 0);
   } else {
+    view.post = null;
     app.innerHTML = homeView();
+    renderSide(null);
     bindHome();
+    document.title = 'UE 源码研究笔记';
+    window.scrollTo(0, 0);
   }
-  updateProgress();
+  progress();
+  spy();
 }
 
 /* ---------- 交互 ---------- */
 
-function updateProgress() {
-  var el = document.getElementById('progress');
+function progress() {
   var max = document.documentElement.scrollHeight - window.innerHeight;
-  el.style.width = max > 0 ? (window.scrollY / max * 100) + '%' : '0%';
+  document.getElementById('progress').style.transform = 'scaleX(' + (max > 0 ? Math.min(1, window.scrollY / max) : 0) + ')';
 }
-window.addEventListener('scroll', updateProgress, { passive: true });
-window.addEventListener('resize', updateProgress);
 
-document.addEventListener('click', function (e) {
-  var jump = e.target.closest('[data-scroll]');
-  if (jump) {
-    var t = document.getElementById(jump.getAttribute('data-scroll'));
-    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    return;
-  }
-  var btn = e.target.closest('button.cp');
-  if (!btn) return;
-  var text = btn.getAttribute('data-copy');
-  function markOk() {
-    btn.textContent = '已复制'; btn.classList.add('ok');
-    setTimeout(function () { btn.textContent = '复制'; btn.classList.remove('ok'); }, 1200);
-  }
+var ticking = false;
+window.addEventListener('scroll', function () {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(function () { ticking = false; progress(); spy(); });
+}, { passive: true });
+window.addEventListener('resize', progress);
+
+function copyText(text, done, fail) {
   function fallback() {
     var ta = document.createElement('textarea');
     ta.value = text;
-    ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); markOk(); } catch (err) { btn.textContent = '失败'; }
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) {}
     document.body.removeChild(ta);
+    if (ok) done(); else fail();
   }
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(markOk, fallback);
-  } else { fallback(); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('button.loc');
+  if (btn) {
+    var cp = btn.querySelector('.cp');
+    var reset = function () { btn.classList.remove('ok'); cp.textContent = '复制'; };
+    copyText(btn.getAttribute('data-copy'), function () {
+      btn.classList.add('ok'); cp.textContent = '已复制';
+      clearTimeout(btn._t); btn._t = setTimeout(reset, 1400);
+    }, function () {
+      cp.textContent = '复制失败';
+      clearTimeout(btn._t); btn._t = setTimeout(reset, 1800);
+      /* 两种剪贴板写法都被拒绝时,弹出已选中的路径,Ctrl+C 即可 */
+      try { window.prompt('浏览器拒绝写入剪贴板,请手动复制:', btn.getAttribute('data-copy')); } catch (err) {}
+    });
+    return;
+  }
+  /* 点击指向当前地址的链接时 hashchange 不会触发,手动重新定位 */
+  var a = e.target.closest('a[href^="#/post/"]');
+  if (a && a.getAttribute('href') === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    route();
+  }
 });
 
-/* ---------- 主题 ---------- */
+document.addEventListener('keydown', function (e) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  var a = document.activeElement, tag = a ? a.tagName : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (a && a.isContentEditable)) return;
+  e.preventDefault();
+  var q = document.getElementById('q');
+  if (q) { q.focus(); q.select(); }
+  else { pendingFocus = true; location.hash = '#/'; }
+});
+
+/* ---------- 主题:没保存过就跟随系统,按钮切换后记住 ---------- */
 
 var themeBtn = document.getElementById('themeBtn');
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  themeBtn.textContent = t === 'dark' ? '☀' : '☾';
-  themeBtn.title = t === 'dark' ? '切换到亮色' : '切换到暗色';
-  try { localStorage.setItem('uer-theme', t); } catch (e) {}
+var darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function currentTheme() {
+  var t = document.documentElement.getAttribute('data-theme');
+  if (t === 'light' || t === 'dark') return t;
+  return darkMq && darkMq.matches ? 'dark' : 'light';
+}
+function syncThemeBtn() {
+  var dark = currentTheme() === 'dark';
+  themeBtn.innerHTML = dark ? ICON.sun : ICON.moon;
+  themeBtn.title = dark ? '切换到亮色' : '切换到暗色';
+  themeBtn.setAttribute('aria-label', themeBtn.title);
 }
 themeBtn.addEventListener('click', function () {
-  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  var next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('uer-theme', next); } catch (e) {}
+  syncThemeBtn();
 });
-try { var saved = localStorage.getItem('uer-theme'); applyTheme(saved || 'dark'); } catch (e) { applyTheme('dark'); }
+if (darkMq) {
+  if (darkMq.addEventListener) darkMq.addEventListener('change', syncThemeBtn);
+  else if (darkMq.addListener) darkMq.addListener(syncThemeBtn);
+}
 
 /* ---------- 启动 ---------- */
+document.getElementById('hdRoot').textContent = SITE.root;
+document.getElementById('hdVer').textContent = SITE.engine;
+document.getElementById('ftVer').textContent = '行号对应本地 ' + SITE.engine + ' 检出';
+syncThemeBtn();
 window.addEventListener('hashchange', route);
 route();
 </script>

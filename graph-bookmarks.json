@@ -1,0 +1,4412 @@
+{
+  "version": 1,
+  "about": "UE_PRG_RHI_Study（RPG.sln）的 93 个 VS 书签按调用关系整理成 7 条链路，2026-11-17 按 UE 5.2.1 源码核对。evidence 为 source 的边读过调用点，为 none 的是推断；线程来自读源码，不是调用栈。节点不写 kind（Graph 书签 0.8.0 起不分书签和补入）；vsName 是 VS 书签窗口里的名字。没有 RHI 线程（-norhithread）时，标 RHIThread 的节点在渲染线程上执行。2026-11-18 新增两条 TPViewport 链路（初始化 → DrawIndexedPrimitive 录制；Draw 命令 → RHI 线程 → D3D12 提交），按 UE 5.2.1 源码核对。",
+  "roots": [
+    "engine",
+    "project"
+  ],
+  "chains": [
+    {
+      "id": "render-command",
+      "title": "渲染命令：游戏线程 → TaskGraph → 渲染线程",
+      "rootIds": [
+        "enqueue",
+        "rtstart",
+        "readpixels"
+      ],
+      "nodes": [
+        {
+          "id": "enqueue",
+          "symbol": "ENQUEUE_RENDER_COMMAND",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/RenderingThread.h",
+          "line": 294,
+          "lineText": "EnqueueUniqueRenderCommand<Type##Name>",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "生产端入口，从这里往下读。宏先定义一个只带名字的结构体（:289-293，名字给 stat/trace 用），再展开成 EnqueueUniqueRenderCommand<Type##Name>(lambda)，所以每个 ENQUEUE 都是一个独立的命令类型。"
+        },
+        {
+          "id": "unique",
+          "symbol": "EnqueueUniqueRenderCommand",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/RenderingThread.h",
+          "line": 277,
+          "lineText": "TGraphTask<EURCType>::CreateTask().ConstructAndDispatchWhenReady(Forward<LAMBDA>(Lambda));",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "三个分支：:267 已经在渲染线程上就当场执行 lambda；ShouldExecuteOnRenderThread() 为真（有独立渲染线程）走 :277，把 lambda 包成 TGraphTask 交给 TaskGraph；否则 :281-283 在当前线程直接 DoTask。书签在第二个分支，也是平常走的那条。"
+        },
+        {
+          "id": "tgt",
+          "symbol": "TGraphTask::CreateTask",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 1262,
+          "lineText": "return FConstructor(new TGraphTask(TTask::GetSubsequentsMode() == ESubsequentsMode::FireAndForget ? NULL : FGraphEvent::CreateGraphEvent(), NumPrereq), Prerequisites, CurrentThreadIfKnown);",
+          "vsName": "TGraphTask",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "new 出 TGraphTask 外壳，lambda 这时还没放进去。渲染命令是 FireAndForget，所以不创建 FGraphEvent：没有人能等这个任务。要等渲染线程做完，得另外发一个 fence，见 ReadPixels 那一支。"
+        },
+        {
+          "id": "construct",
+          "symbol": "TGraphTask::FConstructor::ConstructAndDispatchWhenReady",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 1213,
+          "lineText": "return Owner->Setup(Prerequisites, CurrentThreadIfKnown);",
+          "vsName": "ConstructAndDispatchWhenReady",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1212 placement new 把命令对象（里面存着 lambda）构造进 TaskStorage，:1213 调 Setup 开始派发。:277 那一行就是 CreateTask().ConstructAndDispatchWhenReady(...) 连着写的。"
+        },
+        {
+          "id": "setup",
+          "symbol": "TGraphTask::Setup",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 1405,
+          "lineText": "SetupPrereqs(Prerequisites, CurrentThreadIfKnown, true);",
+          "vsName": "Setup",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1402 只是 trace。:1405 SetupPrereqs(Prerequisites, CurrentThreadIfKnown, true)。"
+        },
+        {
+          "id": "setupprereqs",
+          "symbol": "TGraphTask::SetupPrereqs",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 1386,
+          "lineText": "PrerequisitesComplete(CurrentThreadIfKnown, AlreadyCompletedPrerequisites, bUnlock);",
+          "vsName": "SetupPrereqs",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "目标线程在这里定：:1373 SetThreadToExecuteOn(Task.GetDesiredThread())，渲染命令返回的是渲染线程。然后把自己挂到每个前置任务后面；渲染命令没有前置，:1386 直接 PrerequisitesComplete。"
+        },
+        {
+          "id": "rendercmd",
+          "symbol": "FRenderCommand::GetDesiredThread",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/RenderingThread.h",
+          "line": 153,
+          "lineText": "return ENamedThreads::GetRenderThread();",
+          "vsName": "FRenderCommand",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "所有渲染命令的基类（:146）。GetDesiredThread 返回 ENamedThreads::GetRenderThread()，这就是“去渲染线程”的来源；下面 :156 GetSubsequentsMode 返回 FireAndForget。它在 Setup 阶段被调用，所以运行在发命令的线程上。"
+        },
+        {
+          "id": "prereq",
+          "symbol": "FBaseGraphTask::PrerequisitesComplete",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 826,
+          "lineText": "QueueTask(CurrentThread, bWakeUpWorker);",
+          "vsName": "PrerequisitesComplete",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "未完成的前置计数减到 0（:823）就 QueueTask。渲染命令没有前置，第一次进来就入队。"
+        },
+        {
+          "id": "queuetask",
+          "symbol": "FBaseGraphTask::QueueTask",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+          "line": 932,
+          "lineText": "FTaskGraphInterface::Get().QueueTask(this, bWakeUpWorker, ThreadToExecuteOn, CurrentThreadIfKnown);",
+          "vsName": "QueueTask",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "转给 FTaskGraphInterface::Get().QueueTask，带上前面定好的 ThreadToExecuteOn。"
+        },
+        {
+          "id": "compatqueue",
+          "symbol": "FTaskGraphCompatibilityImplementation::QueueTask",
+          "file": "engine:Engine/Source/Runtime/Core/Private/Async/TaskGraph.cpp",
+          "line": 1954,
+          "lineText": "if (ENamedThreads::GetThreadIndex(InThreadToExecuteOn) == ENamedThreads::AnyThread)",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "UE5 的 TaskGraph 实现。:1954 先判断是不是 AnyThread 任务（那种交给任务系统的 worker）；渲染线程是命名线程，走 :2001 Target->EnqueueFromOtherThread。"
+        },
+        {
+          "id": "enqother",
+          "symbol": "FNamedTaskThread::EnqueueFromOtherThread",
+          "file": "engine:Engine/Source/Runtime/Core/Private/Async/TaskGraph.cpp",
+          "line": 806,
+          "lineText": "TestRandomizedThreads();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "从别的线程往命名线程的队列里放任务：:810 StallQueue.Push(Task, PriIndex)。Push 如果返回了线程索引，说明渲染线程在睡，就把它唤醒。"
+        },
+        {
+          "id": "stallpush",
+          "symbol": "FStallingTaskQueue::Push",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Containers/LockFreeList.h",
+          "line": 682,
+          "lineText": "checkLockFreePointerList(Priority < NumPriorities);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":685 推进对应优先级的无锁队列，再 CAS 改 MasterState；如果对方线程处于 stall（睡眠）状态，返回它的索引让调用方唤醒。"
+        },
+        {
+          "id": "fifopush",
+          "symbol": "FLockFreePointerFIFOBase::Push",
+          "file": "engine:Engine/Source/Runtime/Core/Public/Containers/LockFreeList.h",
+          "line": 555,
+          "lineText": "TLinkPtr Item = FLockFreeLinkPolicy::AllocLockFreeLink();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "无锁 FIFO：拿一个链表节点（AllocLockFreeLink），CAS 挂到队尾。生产端到这里结束，游戏线程不等结果，直接返回继续往下跑。"
+        },
+        {
+          "id": "ptnt",
+          "symbol": "FNamedTaskThread::ProcessTasksNamedThread",
+          "file": "engine:Engine/Source/Runtime/Core/Private/Async/TaskGraph.cpp",
+          "line": 758,
+          "lineText": "Task->Execute(NewTasks, ENamedThreads::Type(ThreadId | (QueueIndex << ENamedThreads::QueueIndexShift)), true);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "消费端：渲染线程从自己的队列里取任务，:758 Task->Execute(...)，最终执行的就是 ENQUEUE 时写的 lambda。队列空了而且允许 stall 就睡，等生产端的 Push 唤醒。"
+        },
+        {
+          "id": "rtstart",
+          "symbol": "StartRenderingThread",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 803,
+          "lineText": "GRenderingThread =",
+          "vsName": "CreateRenderThread",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "消费端从这里往下读：渲染线程是怎么起来的。引擎启动时在游戏线程上调用，:799 new FRenderingThread，:803 FRunnableThread::Create 起线程，GRenderingThread 指向它。"
+        },
+        {
+          "id": "rtrun",
+          "symbol": "FRenderingThread::Run",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 530,
+          "lineText": "FMemory::SetupTLSCachesOnCurrentThread();",
+          "vsName": "FRenderingThread",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "新线程的入口：:530 SetupTLSCaches，:531 SetupRenderThread，然后进 RenderingThreadMain。两个调用点：:541 带 SEH 异常保护（崩溃时上报），:567 不带——在 VS 里调试时 IsDebuggerPresent 为真，走的是 :567。"
+        },
+        {
+          "id": "rtmain",
+          "symbol": "RenderingThreadMain",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 416,
+          "lineText": "FTaskGraphInterface::Get().ProcessThreadUntilRequestReturn(RenderThread);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":366 AttachToThread(RenderThread) 把当前线程登记成 TaskGraph 的渲染线程，:416 ProcessThreadUntilRequestReturn 进入任务循环，直到引擎关闭才返回。"
+        },
+        {
+          "id": "b32",
+          "symbol": "FTaskGraphCompatibilityImplementation::ProcessThreadUntilRequestReturn",
+          "file": "engine:Engine/Source/Runtime/Core/Private/Async/TaskGraph.cpp",
+          "line": 2069,
+          "lineText": "Thread(CurrentThread).ProcessTasksUntilQuit(QueueIndex);",
+          "vsName": "Bookmark32",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":2069 Thread(CurrentThread).ProcessTasksUntilQuit(QueueIndex)。渲染线程从这里起一直待在任务循环里。"
+        },
+        {
+          "id": "untilquit",
+          "symbol": "FNamedTaskThread::ProcessTasksUntilQuit",
+          "file": "engine:Engine/Source/Runtime/Core/Private/Async/TaskGraph.cpp",
+          "line": 648,
+          "lineText": "ProcessTasksNamedThread(QueueIndex, bAllowStall);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "循环直到收到退出请求，:648 每轮调 ProcessTasksNamedThread(QueueIndex, bAllowStall)。"
+        },
+        {
+          "id": "readpixels",
+          "symbol": "FRenderTarget::ReadPixels",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UnrealClient.cpp",
+          "line": 85,
+          "lineText": "ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(",
+          "vsName": "Bookmark35",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "反方向：游戏线程要等渲染线程的结果。:85 ENQUEUE ReadSurfaceCommand 把读回请求发给渲染线程，:95 FlushRenderingCommands 阻塞到它做完，然后才能用像素数据。"
+        },
+        {
+          "id": "flush",
+          "symbol": "FlushRenderingCommands",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 1349,
+          "lineText": "Fence.Wait();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1348 BeginFence 往渲染线程发一个 fence 命令，:1349 Wait 等它执行到。命令按顺序执行，所以 fence 之前发的命令也都执行完了。"
+        },
+        {
+          "id": "fencewait",
+          "symbol": "FRenderCommandFence::Wait",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 1307,
+          "lineText": "GameThreadWaitForTask(CompletionEvent, TriggerThreadIndex, bProcessGameThreadTasks);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1307 GameThreadWaitForTask(CompletionEvent, …)。"
+        },
+        {
+          "id": "gtwait",
+          "symbol": "GameThreadWaitForTask",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line": 1211,
+          "lineText": "FEvent* Event = FPlatformProcess::GetSynchEventFromPool();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "游戏线程真正阻塞的地方：:1211 从池里拿一个事件，:1213 让 TaskGraph 在 fence 任务完成时触发它，然后分段等这个事件（每段最多 33ms，:1220），中间做渲染线程卡死检测（:1223 起）。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "enqueue",
+          "to": "unique",
+          "siteLine": 294,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "宏展开"
+        },
+        {
+          "from": "unique",
+          "to": "tgt",
+          "siteLine": 277,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "unique",
+          "to": "construct",
+          "siteLine": 277,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "construct",
+          "to": "setup",
+          "siteLine": 1213,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "setup",
+          "to": "setupprereqs",
+          "siteLine": 1405,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "setupprereqs",
+          "to": "rendercmd",
+          "siteLine": 1373,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "Task 的类型是 TEnqueueUniqueRenderCommandType，继承 FRenderCommand"
+        },
+        {
+          "from": "setupprereqs",
+          "to": "prereq",
+          "siteLine": 1386,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "prereq",
+          "to": "queuetask",
+          "siteLine": 826,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "queuetask",
+          "to": "compatqueue",
+          "siteLine": 932,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "compatqueue",
+          "to": "enqother",
+          "siteLine": 2001,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "enqother",
+          "to": "stallpush",
+          "siteLine": 810,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "stallpush",
+          "to": "fifopush",
+          "siteLine": 685,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "fifopush",
+          "to": "ptnt",
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false,
+          "note": "同一个队列：生产端 Push，渲染线程在 ProcessTasksNamedThread 里取出来执行"
+        },
+        {
+          "from": "rtstart",
+          "to": "rtrun",
+          "siteLine": 803,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "线程切换：新线程启动后进 Run，不是直接调用"
+        },
+        {
+          "from": "rtrun",
+          "to": "rtmain",
+          "siteLine": 567,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "调试时走 :567；:541 是带 SEH 的同一调用"
+        },
+        {
+          "from": "rtmain",
+          "to": "b32",
+          "siteLine": 416,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "b32",
+          "to": "untilquit",
+          "siteLine": 2069,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "untilquit",
+          "to": "ptnt",
+          "siteLine": 648,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "readpixels",
+          "to": "enqueue",
+          "siteLine": 85,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "ReadPixels 自己也是先 ENQUEUE 一个命令"
+        },
+        {
+          "from": "readpixels",
+          "to": "flush",
+          "siteLine": 95,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "flush",
+          "to": "fencewait",
+          "siteLine": 1349,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "fencewait",
+          "to": "gtwait",
+          "siteLine": 1307,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        }
+      ]
+    },
+    {
+      "id": "render-target-init",
+      "title": "资源初始化：RenderTarget 与 InitResource",
+      "rootIds": [
+        "ctor",
+        "flushrhi"
+      ],
+      "nodes": [
+        {
+          "id": "ctor",
+          "symbol": "FRenderTestViewportClient::FRenderTestViewportClient",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/RenderTestViewportClient.cpp",
+          "line": 14,
+          "lineText": "RenderTarget = NewObject<UTextureRenderTarget2D>();",
+          "vsName": "NewObject<UTextureRenderTarget2D>()",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "你插件里的起点。:14 NewObject 只创建 UObject，还没有任何 GPU 资源；:16 InitAutoFormat 才开始建渲染资源。VS 里这个书签停在 :20，那一行现在是空行（文件改过，书签没跟上），这里改指 :14。"
+        },
+        {
+          "id": "initauto",
+          "symbol": "UTextureRenderTarget2D::InitAutoFormat",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/TextureRenderTarget2D.cpp",
+          "line": 130,
+          "lineText": "UpdateResource();",
+          "vsName": "UTextureRenderTarget2D---InitAutoFormat",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "设好 SizeX/SizeY 后 :130 UpdateResource()。VS 书签在头文件 TextureRenderTarget2D.h:153 的声明上，这里指向定义（.cpp:121）里真正往下走的那一行。"
+        },
+        {
+          "id": "updateres",
+          "symbol": "UTexture::UpdateResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Texture.cpp",
+          "line": 264,
+          "lineText": "FTextureResource* NewResource = CreateResource();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "所有 UTexture 共用的流程：:264 CreateResource()（虚函数，new 出渲染侧的资源对象），:324 SetResource 挂到 UObject 上，:346 BeginInitResource 把 RHI 初始化发给渲染线程。游戏线程到此为止，不等 GPU 资源建好。"
+        },
+        {
+          "id": "createres",
+          "symbol": "UTextureRenderTarget2D::CreateResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/TextureRenderTarget2D.cpp",
+          "line": 65,
+          "lineText": "FTextureRenderTarget2DResource* Result = new FTextureRenderTarget2DResource(this);",
+          "vsName": "UTextureRenderTarget2D::CreateResource--FTextureRenderTarget2DResource",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":65 new FTextureRenderTarget2DResource(this)。这只是一个 C++ 对象，还没有 RHI 纹理。"
+        },
+        {
+          "id": "rtres",
+          "symbol": "FTextureRenderTarget2DResource::FTextureRenderTarget2DResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Public/TextureResource.h",
+          "line": 403,
+          "lineText": "FTextureRenderTarget2DResource(const class UTextureRenderTarget2D* InOwner);",
+          "vsName": "FTextureRenderTarget2DResource",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "头文件里的构造函数声明。它是 FTextureResource → FRenderResource 的子类，所以能交给 BeginInitResource。"
+        },
+        {
+          "id": "begininit",
+          "symbol": "BeginInitResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 373,
+          "lineText": "LLM_SCOPE(ELLMTag::SceneRender);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":373 LLM_SCOPE 记内存标签，:374 ENQUEUE_RENDER_COMMAND(InitCommand)，lambda 在渲染线程上 :377 Resource->InitResource()。ENQUEUE 之后怎么到渲染线程，看“渲染命令”链路。"
+        },
+        {
+          "id": "initres",
+          "symbol": "FRenderResource::InitResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 240,
+          "lineText": "if (ListIndex == INDEX_NONE)",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":240 ListIndex == INDEX_NONE 才初始化（防止重复）；:244 登记进全局 FRenderResourceList；:255 GIsRHIInitialized 为真才 :258 InitDynamicRHI、:259 InitRHI——两个都是虚函数，子类在里面真正创建 RHI 资源；:262 MemoryBarrier 之后才算初始化完成。"
+        },
+        {
+          "id": "initdyn",
+          "symbol": "FTextureRenderTarget2DResource::InitDynamicRHI",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/TextureRenderTarget2D.cpp",
+          "line": 634,
+          "lineText": "TextureRHI = RenderTargetTextureRHI = RHICreateTexture(Desc);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "render target 的 GPU 纹理在这里才真正创建：:634 / :640 RHICreateTexture(Desc)（两个分支）。D3D12 里往下怎么分配显存、建 SRV，看“Texture2D 创建与上传”链路的 CreateD3D12Texture。"
+        },
+        {
+          "id": "flushrhi",
+          "symbol": "FlushRHIThreadToUpdateTextureRenderTargetReference",
+          "file": "engine:Engine/Plugins/Runtime/MeshModelingToolset/Source/ModelingComponents/Private/Scene/WorldRenderCapture.cpp",
+          "line": 135,
+          "lineText": "ENQUEUE_RENDER_COMMAND(FlushRHIThreadToUpdateTextureRenderTargetReference)(",
+          "vsName": "Bookmark37",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "相关的另一个书签（ModelingComponents 插件）。新建的 render target 要等 RHI 线程执行完 InitRHI，它的 TextureReferenceRHI 才有效。:135 ENQUEUE 一个命令，在渲染线程上 RHICmdList.ImmediateFlush(FlushRHIThread) 把 RHI 线程排空。源码注释说这是为了让材质的 UniformExpressionSet::FillUniformBuffer 拿到有效的纹理引用，和“材质”链路里的 CacheUniformExpressions 有关。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "ctor",
+          "to": "initauto",
+          "siteLine": 16,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "initauto",
+          "to": "updateres",
+          "siteLine": 130,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "updateres",
+          "to": "createres",
+          "siteLine": 264,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数；这个对象是 UTextureRenderTarget2D，进它的覆写"
+        },
+        {
+          "from": "createres",
+          "to": "rtres",
+          "siteLine": 65,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "updateres",
+          "to": "begininit",
+          "siteLine": 346,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "begininit",
+          "to": "initres",
+          "siteLine": 374,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "ENQUEUE，lambda 在渲染线程上 :377 调用"
+        },
+        {
+          "from": "initres",
+          "to": "initdyn",
+          "siteLine": 258,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数"
+        }
+      ]
+    },
+    {
+      "id": "texture2d-create-upload",
+      "title": "Texture2D 创建与上传",
+      "rootIds": [
+        "root"
+      ],
+      "nodes": [
+        {
+          "id": "root",
+          "symbol": "FTexture2DResource::CreateTexture",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Rendering/Texture2DResource.cpp",
+          "line": 139,
+          "lineText": "void* TheMipData = RHILockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false );",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "渲染线程上给 UTexture2D 建 GPU 纹理并上传 mip。三步：:117 RHICreateTexture 建纹理（D3D12 里分配显存、建 SRV）；:139 Lock 拿到一块 CPU 可写的上传内存，往里拷 mip 数据；:141 Unlock 把拷贝命令录下来。Unlock 返回只表示拷贝已经记录，不表示 GPU 已经拷完。"
+        },
+        {
+          "id": "create",
+          "symbol": "FD3D12DynamicRHI::CreateD3D12Texture",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 837,
+          "lineText": "FRHITextureCreateDesc CreateDesc = InCreateDesc;",
+          "vsName": "FD3D12DynamicRHI::CreateD3D12Texture.",
+          "threads": [],
+          "note": "上游这条边是推断：Texture2DResource.cpp:117 的 RHICreateTexture 到 FD3D12DynamicRHI::RHICreateTexture（:948，再到 :952）中间的分发还没读。:893 分配显存位置，:926 建 view。"
+        },
+        {
+          "id": "alloc",
+          "symbol": "FD3D12TextureAllocatorPool::AllocateTexture",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Allocation.cpp",
+          "line": 1708,
+          "lineText": "PoolAllocators[(int)PoolType]->AllocateResource(GetParentDevice()->GetGPUIndex(), D3D12_HEAP_TYPE_DEFAULT, Desc, Info.SizeInBytes, Info.Alignment, ResourceStateMode, InitialState, ClearValue, Name, TextureLocation);",
+          "vsName": "Bookmark60",
+          "threads": [],
+          "note": "从纹理池分配器里，在 DEFAULT 堆（GPU 显存，CPU 不能直接写）上给纹理分一块位置。"
+        },
+        {
+          "id": "pool",
+          "symbol": "FRHIMemoryPool::TryAllocate",
+          "file": "engine:Engine/Source/Runtime/RHICore/Private/RHIPoolAllocator.cpp",
+          "line": 342,
+          "lineText": "int32 FreeBlockIndex = FindFreeBlock(InSizeInBytes, InAllocationAlignment);",
+          "vsName": "Bookmark62",
+          "threads": [],
+          "note": ":342 在池里找空闲块。找到就在已有的大块显存里切一段，不必每个纹理单独建一个 D3D12 堆。"
+        },
+        {
+          "id": "srv",
+          "symbol": "FD3D12ShaderResourceView::CreateView",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 233,
+          "lineText": "InitializeInternal(InBaseShaderResource, InResourceLocation);",
+          "threads": [],
+          "note": ":233 InitializeInternal 记下资源位置，:238 Descriptor.CreateView 写 descriptor。"
+        },
+        {
+          "id": "handle",
+          "symbol": "FD3D12ViewDescriptorHandle::CreateView",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 66,
+          "lineText": "UpdateBindlessSlot(Reason);",
+          "threads": [],
+          "note": "Device->CreateShaderResourceView(Resource, &Desc, OfflineCpuHandle) 把 SRV 描述写进构造时分好的离线槽;\nUpdateBindlessSlot 再同步到 bindless 堆。"
+        },
+        {
+          "id": "lockrt",
+          "symbol": "FD3D12DynamicRHI::LockTexture2D_RenderThread",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 2138,
+          "lineText": "return RHILockTexture2D(TextureRHI, MipIndex, LockMode, DestStride, bLockWithinMiptail);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "这里分两条路：:2138 先 ImmediateFlush 再走 RHILockTexture2D；:2143 直接 Texture->Lock(&RHICmdList, …)。线程依据是 :2134 的 GetValueOnRenderThread()。"
+        },
+        {
+          "id": "rhilock",
+          "symbol": "FD3D12DynamicRHI::RHILockTexture2D",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 2150,
+          "lineText": "return Texture->Lock(nullptr, MipIndex, 0, LockMode, DestStride);",
+          "vsName": "RHILockTexture2D",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "上游还有一条 :2143 的分支直接调 FD3D12Texture::Lock，不经过这个书签。断点捕获一次调用栈才能确认实际走哪条。"
+        },
+        {
+          "id": "lock",
+          "symbol": "FD3D12Texture::Lock",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1728,
+          "lineText": "if (LockMode == RLM_WriteOnly)",
+          "vsName": "Lock",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "写 mip 的地址不在纹理本身（DEFAULT 堆 CPU 写不了），而是 :1735 GetDefaultFastAllocator().Allocate 拿的一块上传内存。"
+        },
+        {
+          "id": "page",
+          "symbol": "FD3D12FastAllocatorPagePool::RequestFastAllocatorPage",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Allocation.cpp",
+          "line": 2103,
+          "lineText": "const uint64 CompletedFence = Fence.GetCompletedFenceValue(/* bUpdateCachedFenceValue */ true);",
+          "vsName": "RequestFastAllocatorPage",
+          "threads": [],
+          "note": "FastAllocator 的内存来自 UPLOAD 堆的页面（CPU 可写、GPU 可读）。:2103 先取 fence 已完成的值：GPU 已经用完的旧页面才能回收复用。"
+        },
+        {
+          "id": "unlockrt",
+          "symbol": "FD3D12DynamicRHI::UnlockTexture2D_RenderThread",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 2165,
+          "lineText": "Texture->Unlock(&RHICmdList, MipIndex, 0);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "和 Lock 一侧对称：:2159 是 flush 后走 RHIUnlockTexture2D，:2165 直接 Texture->Unlock(&RHICmdList, …)。"
+        },
+        {
+          "id": "unlock",
+          "symbol": "FD3D12Texture::Unlock",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1952,
+          "lineText": "UnlockInternal(RHICmdList, ++FLinkedObjectIterator(this), MipIndex, ArrayIndex);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source"
+        },
+        {
+          "id": "unlocki",
+          "symbol": "FD3D12Texture::UnlockInternal",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1958,
+          "lineText": "const uint32 Subresource = CalcSubresource(MipIndex, ArrayIndex, this->GetNumMips());",
+          "vsName": "UnlockInternal",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "ShouldDeferCmdListOperation(RHICmdList) 为真时走 :2006，把拷贝包成 FRHICommandUpdateTexture 入队；否则 :2010 当场调 UpdateTexture。"
+        },
+        {
+          "id": "update",
+          "symbol": "FD3D12Texture::UpdateTexture",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1839,
+          "lineText": "DefaultContext.GraphicsCommandList()->CopyTextureRegion(",
+          "vsName": "RHI - FD3D12Texture::UpdateTexture",
+          "threads": [
+            "RenderThread",
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "把上传内存里的数据拷进纹理：往 D3D12 命令列表里录拷贝命令，GPU 执行到那里才真正拷。:2010 当场调用时在 RenderThread；:2006 入队后由 FRHICommandUpdateTexture 执行（:107）。"
+        },
+        {
+          "id": "safecreatetexture2d",
+          "symbol": "SafeCreateTexture2D",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 795,
+          "lineText": "VERIFYD3D12CREATETEXTURERESULT(pDevice->GetTextureAllocator().AllocateTexture(TextureDesc, ClearValue, Format, *OutTexture2D, InitialState, Name), TextureDesc, pDevice->GetDevice());",
+          "threads": []
+        },
+        {
+          "id": "allocateresource",
+          "symbol": "FD3D12PoolAllocator::AllocateResource",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12PoolAllocator.cpp",
+          "line": 361,
+          "lineText": "verify(TryAllocateInternal(InSize, AllocationAlignment, AllocationResourceType, AllocationData));",
+          "threads": []
+        },
+        {
+          "id": "tryallocateinternal",
+          "symbol": "FRHIPoolAllocator::TryAllocateInternal",
+          "file": "engine:Engine/Source/Runtime/RHICore/Private/RHIPoolAllocator.cpp",
+          "line": 715,
+          "lineText": "return Pools[NewPoolIndex]->TryAllocate(InSizeInBytes, InAllocationAlignment, InAllocationResourceType, AllocationData);",
+          "threads": []
+        },
+        {
+          "id": "createviews",
+          "symbol": "FD3D12Texture::CreateViews",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1667,
+          "lineText": "SetShaderResourceView(new FD3D12ShaderResourceView(this, SRVDesc, Desc.Flags));",
+          "threads": [],
+          "note": ":1667 new FD3D12ShaderResourceView(this, SRVDesc, …)：纹理的默认 SRV 在创建纹理时就建好了。"
+        },
+        {
+          "id": "fd3d12shaderresourceview",
+          "symbol": "FD3D12ShaderResourceView::FD3D12ShaderResourceView",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 143,
+          "lineText": "FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Texture* InTexture, const D3D12_SHADER_RESOURCE_VIEW_DESC& InDesc, ETextureCreateFlags InTextureCreateFlags)",
+          "threads": []
+        },
+        {
+          "id": "initializeaftercreate",
+          "symbol": "FD3D12ShaderResourceView::InitializeAfterCreate",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 153,
+          "lineText": "void FD3D12ShaderResourceView::InitializeAfterCreate(const D3D12_SHADER_RESOURCE_VIEW_DESC& InDesc, FD3D12BaseShaderResource* InBaseShaderResource, FD3D12ResourceLocation& InResourceLocation, uint32 InStride, uint32 InStartOffsetBytes, bool InSkipFastClearFinalize)",
+          "threads": []
+        },
+        {
+          "id": "fd3d12viewdescriptorhandle",
+          "symbol": "FD3D12ViewDescriptorHandle::FD3D12ViewDescriptorHandle",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 8,
+          "lineText": "FD3D12ViewDescriptorHandle::FD3D12ViewDescriptorHandle(FD3D12Device* InParentDevice, ERHIDescriptorHeapType InHeapType)",
+          "threads": []
+        },
+        {
+          "id": "allocatedescriptorslot",
+          "symbol": "FD3D12ViewDescriptorHandle::AllocateDescriptorSlot",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12View.cpp",
+          "line": 78,
+          "lineText": "void FD3D12ViewDescriptorHandle::AllocateDescriptorSlot()",
+          "threads": [],
+          "note": "Device->GetOfflineDescriptorManager"
+        },
+        {
+          "id": "allocateheapslot",
+          "symbol": "FD3D12OfflineDescriptorManager::AllocateHeapSlot",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Descriptors.cpp",
+          "line": 341,
+          "lineText": "D3D12_CPU_DESCRIPTOR_HANDLE FD3D12OfflineDescriptorManager::AllocateHeapSlot(uint32& OutIndex)",
+          "threads": []
+        },
+        {
+          "id": "allocate",
+          "symbol": "FD3D12FastAllocator::Allocate",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Allocation.cpp",
+          "line": 1995,
+          "lineText": "void* FD3D12FastAllocator::Allocate(uint32 Size, uint32 Alignment, class FD3D12ResourceLocation* ResourceLocation)",
+          "threads": []
+        },
+        {
+          "id": "getuploadheapallocator",
+          "symbol": "FD3D12Adapter::GetUploadHeapAllocator",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Adapter.h",
+          "line": 254,
+          "lineText": "FORCEINLINE FD3D12UploadHeapAllocator& GetUploadHeapAllocator(uint32 GPUIndex)",
+          "threads": []
+        }
+      ],
+      "edges": [
+        {
+          "from": "root",
+          "to": "create",
+          "siteLine": 117,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "root",
+          "to": "lockrt",
+          "siteLine": 139,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "root",
+          "to": "unlockrt",
+          "siteLine": 141,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "srv",
+          "to": "handle",
+          "siteLine": 238,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "lockrt",
+          "to": "rhilock",
+          "siteLine": 2138,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "rhilock",
+          "to": "lock",
+          "siteLine": 2150,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "unlockrt",
+          "to": "unlock",
+          "siteLine": 2165,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "unlock",
+          "to": "unlocki",
+          "siteLine": 1952,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "unlocki",
+          "to": "update",
+          "siteLine": 2010,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "unlocki",
+          "to": "update",
+          "siteLine": 2006,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false
+        },
+        {
+          "from": "safecreatetexture2d",
+          "to": "alloc",
+          "siteLine": 795,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "alloc",
+          "to": "allocateresource",
+          "siteLine": 1708,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "allocateresource",
+          "to": "tryallocateinternal",
+          "siteLine": 361,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "tryallocateinternal",
+          "to": "pool",
+          "siteLine": 715,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "createviews",
+          "to": "fd3d12shaderresourceview",
+          "siteLine": 1667,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "initializeaftercreate",
+          "to": "srv",
+          "siteLine": 158,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "fd3d12shaderresourceview",
+          "to": "initializeaftercreate",
+          "siteLine": 146,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "fd3d12shaderresourceview",
+          "to": "fd3d12viewdescriptorhandle",
+          "siteLine": 143,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "同FD3D12ShaderResourceView 构造初始化"
+        },
+        {
+          "from": "fd3d12viewdescriptorhandle",
+          "to": "allocatedescriptorslot",
+          "siteLine": 8,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "allocatedescriptorslot",
+          "to": "allocateheapslot",
+          "siteLine": 78,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true
+        },
+        {
+          "from": "create",
+          "to": "safecreatetexture2d",
+          "siteLine": 899,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "create",
+          "to": "createviews",
+          "siteLine": 926,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "lock",
+          "to": "allocate",
+          "siteLine": 1735,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "allocate",
+          "to": "getuploadheapallocator",
+          "siteLine": 2007,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "大于4MB"
+        },
+        {
+          "from": "allocate",
+          "to": "page",
+          "siteLine": 2042,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        }
+      ]
+    },
+    {
+      "id": "mesh-draw",
+      "title": "一次 Draw：MeshDrawCommand → RHI 命令 → D3D12",
+      "rootIds": [
+        "submitcmds",
+        "settex",
+        "paramsbatch",
+        "enqrhi",
+        "setubleg"
+      ],
+      "nodes": [
+        {
+          "id": "submitcmds",
+          "symbol": "FInstanceCullingContext::SubmitDrawCommands",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/InstanceCulling/InstanceCullingContext.cpp",
+          "line": 1385,
+          "lineText": "FMeshDrawCommand::SubmitDraw(*VisibleMeshDrawCommand.MeshDrawCommand, GraphicsMinimalPipelineStateSet, OverrideArgs.InstanceBuffer, InstanceDataByteOffset, InstanceFactor, RHICmdList, StateCache, IndirectArgsBuffer, IndirectArgsByteOffset);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "录制端从这里往下读。遍历一个 pass 的 FMeshDrawCommand，:1385 逐个 SubmitDraw。调用方是 MeshDrawCommands.cpp:1403 / :1518；并行录制时跑在 FDrawVisibleMeshCommandsAnyThreadTask 里（TaskGraph 线程，各自一个 FRHICommandList）。这一整支只是往命令列表里“录命令”，不碰 D3D12。"
+        },
+        {
+          "id": "submitdraw",
+          "symbol": "FMeshDrawCommand::SubmitDraw",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/MeshPassProcessor.cpp",
+          "line": 1577,
+          "lineText": "if (SubmitDrawBegin(MeshDrawCommand, GraphicsMinimalPipelineStateSet, ScenePrimitiveIdsBuffer, PrimitiveIdOffset, InstanceFactor, RHICmdList, StateCache, bAllowSkipDrawCommand))",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":1577 SubmitDrawBegin 设状态，:1579 SubmitDrawEnd 发 draw。"
+        },
+        {
+          "id": "drawbegin",
+          "symbol": "FMeshDrawCommand::SubmitDrawBegin",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/MeshPassProcessor.cpp",
+          "line": 1383,
+          "lineText": "SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, MeshDrawCommand.StencilRef, EApplyRendertargetOption::CheckApply, bApplyAdditionalState, PSOPrecacheResult);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "设 PSO、顶点流和 shader 参数。:1354 PSO id 和上一个 draw 不同才 :1383 重新设 PSO，相邻同状态的 draw 省掉这一步；:1400 / :1405 SetStreamSource；:1410 ShaderBindings.SetOnCommandList 设 shader 参数。"
+        },
+        {
+          "id": "pscset",
+          "symbol": "SetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line": 684,
+          "lineText": "RHICmdList.SetGraphicsPipelineState(PipelineState, Initializer.BoundShaderState, StencilRef, bApplyAdditionalState);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "PipelineStateCache 里的全局函数（:671）。:676 GetAndOrCreateGraphicsPipelineState 查或建 PSO（看“PSO”链路），:684 再交给命令列表录命令。"
+        },
+        {
+          "id": "cmdsetpso",
+          "symbol": "FRHICommandList::SetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3693,
+          "lineText": "ALLOC_COMMAND(FRHICommandSetGraphicsPipelineState)(GraphicsPipelineState, StencilRef, bApplyAdditionalState);",
+          "vsName": "SetGraphicsPipelineState",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "Bypass()（不录、直接执行）时当场调 context；平常 :3693 ALLOC_COMMAND 录一条 FRHICommandSetGraphicsPipelineState。"
+        },
+        {
+          "id": "structsetpso",
+          "symbol": "FRHICommandSetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 1543,
+          "lineText": "FGraphicsPipelineState* GraphicsPipelineState;",
+          "threads": [],
+          "note": "命令对象只存三样：FGraphicsPipelineState 指针、StencilRef、bApplyAdditionalState（:1543-1545）。:1552 Execute 在 RHI 线程执行。"
+        },
+        {
+          "id": "setoncl",
+          "symbol": "FMeshDrawShaderBindings::SetOnCommandList",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/MeshPassProcessor.cpp",
+          "line": 1144,
+          "lineText": "SetShaderBindings(RHICmdList, Shaders.VertexShaderRHI, SingleShaderBindings, ShaderBindingState);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "每个 shader 阶段调一次 SetShaderBindings（VS :1144，PS :1148，GS :1152）。SetShaderBindings（:187）把 uniform buffer、纹理、采样器、松散参数攒成一批，:251 一次 RHICmdList.SetShaderParameters。"
+        },
+        {
+          "id": "setparams",
+          "symbol": "FRHICommandList::SetShaderParameters",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3302,
+          "lineText": "ALLOC_COMMAND(FRHICommandSetShaderParameters<FRHIGraphicsShader>)(",
+          "vsName": "SetShaderParameters",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":3302 ALLOC_COMMAND(FRHICommandSetShaderParameters<FRHIGraphicsShader>)，参数数据用 AllocArray 拷进命令列表自己的内存，调用方的数组之后可以释放。"
+        },
+        {
+          "id": "drawend",
+          "symbol": "FMeshDrawCommand::SubmitDrawEnd",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/MeshPassProcessor.cpp",
+          "line": 1425,
+          "lineText": "RHICmdList.DrawIndexedPrimitive(",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "有索引缓冲时 :1425 RHICmdList.DrawIndexedPrimitive。"
+        },
+        {
+          "id": "drawidx",
+          "symbol": "FRHICommandList::DrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3573,
+          "lineText": "ALLOC_COMMAND(FRHICommandDrawIndexedPrimitive)(IndexBuffer, BaseVertexIndex, FirstInstance, NumVertices, StartIndex, NumPrimitives, NumInstances);",
+          "vsName": "DrawIndexedPrimitive",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":3567 PreDraw 先把批处理器里攒着的逐个参数刷成一条 SetShaderParameters 命令；Bypass 时直接调 RHIDrawIndexedPrimitive；平常 :3573 ALLOC_COMMAND 录一条 FRHICommandDrawIndexedPrimitive。"
+        },
+        {
+          "id": "allocmacro",
+          "symbol": "ALLOC_COMMAND",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 463,
+          "lineText": "#define ALLOC_COMMAND(...) new ( AllocCommand(sizeof(__VA_ARGS__), alignof(__VA_ARGS__)) ) __VA_ARGS__",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "宏：new (AllocCommand(sizeof(Cmd), alignof(Cmd))) Cmd，在命令列表的内存块里 placement new 一个命令对象。所有 RHI 命令都这样录。"
+        },
+        {
+          "id": "alloccmd",
+          "symbol": "FRHICommandListBase::AllocCommand",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 684,
+          "lineText": "checkSlow(!IsExecuting());",
+          "vsName": "AllocCommand",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "从命令列表的 MemManager 分配内存，再把新命令挂到链表尾（CommandLink）。命令列表就是一条单链表。"
+        },
+        {
+          "id": "cmdmacro",
+          "symbol": "FRHICommandDrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 1396,
+          "lineText": "RHI_API void Execute(FRHICommandListBase& CmdList);",
+          "vsName": "FRHICOMMAND_MACRO(FRHICommandDrawIndexedPrimitive)",
+          "threads": [],
+          "note": "FRHICOMMAND_MACRO（:1119-1124）定义一个继承 FRHICommand<…> 的结构体，成员就是这次 draw 的参数。:1396 是 Execute 的声明，定义在 RHICommandListCommandExecutes.inl。"
+        },
+        {
+          "id": "settex",
+          "symbol": "FRHICommandList::SetShaderTexture",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3362,
+          "lineText": "ValidateBoundShader(Shader);",
+          "vsName": "FRHIComputeCommandList::SetShaderTexture",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "VS 书签名写的是 FRHIComputeCommandList，但这一行在图形用的 FRHICommandList::SetShaderTexture（:3359，参数是 FRHIGraphicsShader*）里。旧式逐个设参的接口：批处理打开时 :3366 只记进 ParameterBatcher（ResourceParameters，:552），不产生命令，等下一个 draw 的 PreDraw 一起刷成 SetShaderParameters。"
+        },
+        {
+          "id": "paramsbatch",
+          "symbol": "FRHIParameterBatcher::SetShaderParameter",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 546,
+          "lineText": "BatchedParameters.ParametersData.Append((const uint8*)NewValue, NumBytes);",
+          "vsName": "SetShaderParameter",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "松散参数（不在 uniform buffer 里的常量）先追加到 BatchedParameters。调用方是 FRHICommandList::SetShaderParameter（:3337，批处理打开时）。刷新：DrawIndexedPrimitive 的 PreDraw → FRHIParameterBatcher::PreDraw（RHICommandList.cpp:201-207）→ SetBatchedShaderParameters（:3313）→ SetShaderParameters（:3280）。"
+        },
+        {
+          "id": "enqrhi",
+          "symbol": "FRHICommandListImmediate::ExecuteAndReset",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line": 880,
+          "lineText": "RHIThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady(",
+          "vsName": "EnqueueRHIThread",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "执行端从这里往下读：渲染线程把录好的命令列表交给 RHI 线程。:862 有独立 RHI 线程时，:874-876 把新任务接在上一个 RHI 线程任务后面（保证顺序），:880 FFunctionGraphTask::CreateAndDispatchWhenReady 派到 RHI 线程，任务里 :897 RHICmdList.Execute。没有 RHI 线程时就在渲染线程当场执行。"
+        },
+        {
+          "id": "cmdlistexec",
+          "symbol": "FRHICommandListBase::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line": 580,
+          "lineText": "Cmd->ExecuteAndDestruct(*this, DebugContext);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "沿着链表逐个执行：:580 Cmd->ExecuteAndDestruct（:592 是另一个分支的同一调用）。"
+        },
+        {
+          "id": "execdestruct",
+          "symbol": "FRHICommand::ExecuteAndDestruct",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 1105,
+          "lineText": "ThisCmd->Execute(CmdList);",
+          "vsName": "FRHICommand",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":1105 ThisCmd->Execute(CmdList)，执行完马上析构：命令对象用一次就销毁，内存随命令列表一起回收。"
+        },
+        {
+          "id": "drawexec",
+          "symbol": "FRHICommandDrawIndexedPrimitive::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandListCommandExecutes.inl",
+          "line": 206,
+          "lineText": "INTERNAL_DECORATOR(RHIDrawIndexedPrimitive)(IndexBuffer, BaseVertexIndex, FirstInstance, NumVertices, StartIndex, NumPrimitives, NumInstances);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "INTERNAL_DECORATOR(RHIDrawIndexedPrimitive)：调当前 context（这里是 FD3D12CommandContext）的同名函数。"
+        },
+        {
+          "id": "d3ddraw",
+          "symbol": "FD3D12CommandContext::RHIDrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1654,
+          "lineText": "ensure(NumPrimitives > 0);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "draw 前把攒着的状态一次提交：:1664 CommitGraphicsResourceTables，:1665 CommitNonComputeShaderConstants（松散参数的常量缓冲），:1678 SetIndexBuffer，:1679 StateCache.ApplyState(Graphics) 把 PSO、根签名、描述符表、CBV 这些脏状态写进 D3D12 命令列表，:1681 才 DrawIndexedInstanced。"
+        },
+        {
+          "id": "commitcb",
+          "symbol": "FD3D12CommandContext::CommitNonComputeShaderConstants",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1457,
+          "lineText": "StateCache.SetConstantBuffer(ShaderFrequency, StageConstantBuffers[Index], bDiscardSharedGraphicsConstants);",
+          "vsName": "StateCache.SetConstantBuffer",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "对需要全局常量缓冲的每个 shader 阶段，:1457 StateCache.SetConstantBuffer(阶段, StageConstantBuffers[阶段], bDiscardSharedGraphicsConstants)。SetShaderParameters 写进影子缓冲的松散参数在这里才变成 GPU 能读的 CB。"
+        },
+        {
+          "id": "scsetcb",
+          "symbol": "FD3D12StateCache::SetConstantBuffer",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCachePrivate.h",
+          "line": 557,
+          "lineText": "FD3D12ResourceLocation Location(GetParentDevice());",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":559 Buffer.Version(Location) 把影子数据拷到一块新的 GPU 内存，记成 slot 0 的 GPU 地址并标脏，等 ApplyConstants 设到根参数上。"
+        },
+        {
+          "id": "cbversion",
+          "symbol": "FD3D12ConstantBuffer::Version",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12ConstantBuffer.cpp",
+          "line": 54,
+          "lineText": "void* Data = Allocator.Allocate(TotalUpdateSize, BufferOut, ViewToUse);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":54 Allocator.Allocate(TotalUpdateSize, …) 从上传内存分一块新的：每次 draw 都是新地址，不会覆盖上一个 draw 还在用的数据。:57 memcpy 影子数据过去。"
+        },
+        {
+          "id": "applystate",
+          "symbol": "FD3D12StateCache::ApplyState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 423,
+          "lineText": "const bool bRootSignatureChanged = InternalSetRootSignature(PipelineType, PSOCommonData->RootSignature);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "D3D12 状态提交的总入口（:392）。:423 根签名变了就设根签名；:426 InternalSetPipelineState，真正的 SetPipelineState 在 :386；:481-538 顶点缓冲、视口、RT、拓扑这些不走描述符堆的状态；:553 ApplySamplers，:558 ApplyResources（SRV/UAV），:565 ApplyConstants（CBV），:568 FlushResourceBarriers。"
+        },
+        {
+          "id": "applyconst",
+          "symbol": "FD3D12StateCache::ApplyConstants",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 760,
+          "lineText": "DescriptorCache.SetRootConstantBuffers(static_cast<EShaderFrequency>(Index), pRootSignature, CBVCache, CurrentShaderDirtyCBVSlots[Index]);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":760 对脏的 CBV slot 调 DescriptorCache.SetRootConstantBuffers。"
+        },
+        {
+          "id": "rootcbv",
+          "symbol": "FD3D12DescriptorCache::SetRootConstantBuffers",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12DescriptorCache.cpp",
+          "line": 594,
+          "lineText": "Context.GraphicsCommandList()->SetGraphicsRootConstantBufferView(BaseIndex + SlotIndex, CurrentGPUVirtualAddress);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":594 SetGraphicsRootConstantBufferView(BaseIndex + SlotIndex, GPU 地址)：CBV 直接当根描述符设上去，不占描述符堆。"
+        },
+        {
+          "id": "applyres",
+          "symbol": "FD3D12StateCache::ApplyResources",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 696,
+          "lineText": "DescriptorCache.SetSRVs(static_cast<EShaderFrequency>(Index), pRootSignature, SRVCache, CurrentShaderDirtySRVSlots[Index], NumSRVs[Index], ViewHeapSlot);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":696 DescriptorCache.SetSRVs，按 shader 阶段处理 SRV。"
+        },
+        {
+          "id": "setsrvs",
+          "symbol": "FD3D12DescriptorCache::SetSRVs",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12DescriptorCache.cpp",
+          "line": 452,
+          "lineText": "Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RDTIndex, BindDescriptor);",
+          "vsName": "SetGraphicsRootDescriptorTable",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "纹理怎么到 shader 的最后一步：:421 收集每个 SRV 的离线（CPU）描述符，:425 顺带做资源状态转换，:437 CopyDescriptors 拷到 GPU 可见描述符堆里一段连续空间，:452 SetGraphicsRootDescriptorTable 把这段的起点设到根参数。"
+        },
+        {
+          "id": "psoexec",
+          "symbol": "FRHICommandSetGraphicsPipelineState::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandListCommandExecutes.inl",
+          "line": 275,
+          "lineText": "RHISTAT(SetGraphicsPipelineState);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":277 ExecuteSetGraphicsPipelineState 从 FGraphicsPipelineState 取出 RHI 的 PSO 并记一次使用（PipelineStateCache.cpp:2861），:278 RHISetGraphicsPipelineState。"
+        },
+        {
+          "id": "d3dsetpso",
+          "symbol": "FD3D12CommandContext::RHISetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 822,
+          "lineText": "FD3D12GraphicsPipelineState* GraphicsPipelineState = FD3D12DynamicRHI::ResourceCast(GraphicsState);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":822 转成 FD3D12GraphicsPipelineState；:826-829 换 PSO 时把各阶段的 StageConstantBuffers 清掉，:832 bDiscardSharedGraphicsConstants = true；:844 交给 StateCache.SetGraphicsPipelineState。"
+        },
+        {
+          "id": "scsetpso",
+          "symbol": "FD3D12StateCache::SetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 1301,
+          "lineText": "PipelineState.Graphics.CurrentPipelineStateObject = GraphicsPipelineState;",
+          "vsName": "SetGraphicsPipelineState",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "只记下来：:1292 根签名变了就标 bNeedSetRootSignature，:1300-1301 bNeedSetPSO 并记下 CurrentPipelineStateObject，:1303-1308 拓扑，:1316 InternalSetPipelineState。写进 D3D12 命令列表要等下一个 draw 的 ApplyState。"
+        },
+        {
+          "id": "paramsexec",
+          "symbol": "FRHICommandSetShaderParameters<FRHIGraphicsShader>::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandListCommandExecutes.inl",
+          "line": 116,
+          "lineText": "INTERNAL_DECORATOR(RHISetShaderParameters)(Shader, ParametersData, Parameters, ResourceParameters, BindlessParameters);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":116 INTERNAL_DECORATOR(RHISetShaderParameters)。"
+        },
+        {
+          "id": "d3dsetparams",
+          "symbol": "FD3D12CommandContext::RHISetShaderParameters",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1148,
+          "lineText": "SetShaderParametersOnContext(",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":1148 SetShaderParametersOnContext。"
+        },
+        {
+          "id": "spctx",
+          "symbol": "SetShaderParametersOnContext",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1044,
+          "lineText": "FD3D12ConstantBuffer& ConstantBuffer = Context.StageConstantBuffers[ShaderFrequency];",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "把一批参数落进 D3D12 状态：:1044 取这个阶段的 StageConstantBuffers，:1051 UpdateConstant 把松散参数写进影子缓冲（draw 时由 CommitNonComputeShaderConstants 上传）；:1101-1138 资源参数：UAV/SRV/纹理/采样器经 FD3D12ResourceBinder 记进 StateCache，uniform buffer 走 :1132 BindUniformBuffer。"
+        },
+        {
+          "id": "bindub",
+          "symbol": "BindUniformBuffer",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 92,
+          "lineText": "Context.StateCache.SetConstantsFromUniformBuffer(ShaderFrequency, BufferIndex, InBuffer);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "uniform buffer 本身就是一块 GPU 常量内存：:92 StateCache.SetConstantsFromUniformBuffer 直接拿它的地址设到对应 CBV slot；:94-95 记进 BoundUniformBuffers / DirtyUniformBuffers，它引用的纹理等资源在 draw 前的 CommitGraphicsResourceTables 里处理（这一句是推断）。"
+        },
+        {
+          "id": "setubleg",
+          "symbol": "FD3D12CommandContext::RHISetShaderUniformBuffer",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 980,
+          "lineText": "BindUniformBuffer(*this, ShaderRHI, ShaderFrequency, BufferIndex, RetrieveObject<FD3D12UniformBuffer>(BufferRHI));",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "旧的逐个绑定 uniform buffer 的入口，:980 同样落到 BindUniformBuffer。MeshDrawCommand 走的是 SetShaderParameters 批量路径。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "submitcmds",
+          "to": "submitdraw",
+          "siteLine": 1385,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "submitdraw",
+          "to": "drawbegin",
+          "siteLine": 1577,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "submitdraw",
+          "to": "drawend",
+          "siteLine": 1579,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "drawbegin",
+          "to": "pscset",
+          "siteLine": 1383,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "pscset",
+          "to": "cmdsetpso",
+          "siteLine": 684,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "cmdsetpso",
+          "to": "structsetpso",
+          "siteLine": 3693,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 ALLOC_COMMAND 构造"
+        },
+        {
+          "from": "cmdsetpso",
+          "to": "allocmacro",
+          "siteLine": 3693,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false
+        },
+        {
+          "from": "drawbegin",
+          "to": "setoncl",
+          "siteLine": 1410,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "setoncl",
+          "to": "setparams",
+          "siteLine": 1144,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 SetShaderBindings（:187，:251 调 SetShaderParameters）；PS 是 :1148"
+        },
+        {
+          "from": "setparams",
+          "to": "allocmacro",
+          "siteLine": 3302,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false
+        },
+        {
+          "from": "drawend",
+          "to": "drawidx",
+          "siteLine": 1425,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "drawidx",
+          "to": "allocmacro",
+          "siteLine": 3573,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "drawidx",
+          "to": "setparams",
+          "siteLine": 3567,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "PreDraw 刷批处理参数：经 FRHIParameterBatcher::PreDraw → SetBatchedShaderParameters"
+        },
+        {
+          "from": "allocmacro",
+          "to": "alloccmd",
+          "siteLine": 463,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "allocmacro",
+          "to": "cmdmacro",
+          "siteLine": 463,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "placement new 构造命令对象"
+        },
+        {
+          "from": "cmdmacro",
+          "to": "drawexec",
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false,
+          "note": "录下的命令之后在 RHI 线程上执行"
+        },
+        {
+          "from": "structsetpso",
+          "to": "psoexec",
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false,
+          "note": "录下的命令之后在 RHI 线程上执行"
+        },
+        {
+          "from": "setparams",
+          "to": "paramsexec",
+          "siteLine": 3302,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false,
+          "note": "录下的命令之后在 RHI 线程上执行"
+        },
+        {
+          "from": "enqrhi",
+          "to": "cmdlistexec",
+          "siteLine": 880,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "RHI 线程上的任务里 :897 调 Execute"
+        },
+        {
+          "from": "cmdlistexec",
+          "to": "execdestruct",
+          "siteLine": 580,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "execdestruct",
+          "to": "drawexec",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "execdestruct",
+          "to": "psoexec",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "execdestruct",
+          "to": "paramsexec",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "drawexec",
+          "to": "d3ddraw",
+          "siteLine": 206,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "d3ddraw",
+          "to": "commitcb",
+          "siteLine": 1665,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "commitcb",
+          "to": "scsetcb",
+          "siteLine": 1457,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "scsetcb",
+          "to": "cbversion",
+          "siteLine": 559,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "d3ddraw",
+          "to": "applystate",
+          "siteLine": 1679,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "applystate",
+          "to": "applyconst",
+          "siteLine": 565,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "applyconst",
+          "to": "rootcbv",
+          "siteLine": 760,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "applystate",
+          "to": "applyres",
+          "siteLine": 558,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "applyres",
+          "to": "setsrvs",
+          "siteLine": 696,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "psoexec",
+          "to": "d3dsetpso",
+          "siteLine": 278,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "d3dsetpso",
+          "to": "scsetpso",
+          "siteLine": 844,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "paramsexec",
+          "to": "d3dsetparams",
+          "siteLine": 116,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "d3dsetparams",
+          "to": "spctx",
+          "siteLine": 1148,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "spctx",
+          "to": "bindub",
+          "siteLine": 1132,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "setubleg",
+          "to": "bindub",
+          "siteLine": 980,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false
+        }
+      ]
+    },
+    {
+      "id": "pso-cache-create",
+      "title": "PSO：查缓存与创建",
+      "rootIds": [
+        "getorcreate",
+        "cacheinit"
+      ],
+      "nodes": [
+        {
+          "id": "getorcreate",
+          "symbol": "GetAndOrCreateGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line": 2578,
+          "lineText": "bool DoAsyncCompile = IsAsyncCompilationAllowed(RHICmdList, Initializer.bFromPSOFileCache);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "从 Draw 链路设 PSO 那一步进来（PipelineStateCache.cpp:676）。:2576 查 GGraphicsPipelineCache：命中且编完就直接用；命中但还在编，:2630 把它的完成事件挂成命令列表的派发前置（命令列表要等 PSO 编完才能交给 RHI 线程）。没命中：:2585 new FGraphicsPipelineState 占位，:2589 建完成事件，:2605 开始创建，:2612 同样挂前置，:2615 放进缓存。书签 :2578 决定能不能异步编。"
+        },
+        {
+          "id": "internal",
+          "symbol": "InternalCreateGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line": 2483,
+          "lineText": "TGraphTask<FCompilePipelineStateTask>::CreateTask().ConstructAndDispatchWhenReady(CachedState, Initializer, PSOPrecacheResult);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "异步时 :2483 TGraphTask<FCompilePipelineStateTask> 派到任务线程；precache 请求走单独的线程池（:2489-2507，:2497 也是 CompilePSO）；同步时 :2514 当场 RHICreateGraphicsPipelineState。"
+        },
+        {
+          "id": "compilepso",
+          "symbol": "FCompilePipelineStateTask::CompilePSO",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line": 1762,
+          "lineText": "LLM_SCOPE(ELLMTag::PSO);",
+          "vsName": "CompilePSO",
+          "threads": [
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "任务线程上执行（DoTask :1757 调进来）。:1762 LLM_SCOPE(PSO) 内存标签，:1821 RHICreateGraphicsPipelineState(Initializer) 进 D3D12。"
+        },
+        {
+          "id": "rhicreate",
+          "symbol": "FD3D12DynamicRHI::RHICreateGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12State.cpp",
+          "line": 595,
+          "lineText": "return PSOCache.CreateAndAdd(Initializer, RootSignature, LowLevelDesc);",
+          "vsName": "RHICreateGraphicsPipelineState",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":576 取根签名，:584 FindInLoadedCache 先查 D3D12 层自己的低层缓存；没有才 :595 PSOCache.CreateAndAdd 真建。"
+        },
+        {
+          "id": "findloaded",
+          "symbol": "FD3D12PipelineStateCacheBase::FindInLoadedCache",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Pipelinestate.cpp",
+          "line": 714,
+          "lineText": "OutLowLevelDesc = GetLowLevelGraphicsPipelineStateDesc(Initializer, RootSignature);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":714 先把 RHI 的初始化器转成低层描述，再用它查表。"
+        },
+        {
+          "id": "lowdesc",
+          "symbol": "GetLowLevelGraphicsPipelineStateDesc",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Pipelinestate.cpp",
+          "line": 51,
+          "lineText": "if (FD3D12##Name##Shader* Shader = (FD3D12##Name##Shader*) Initializer.BoundShaderState.Get##Name##Shader()) \\",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "把 FGraphicsPipelineStateInitializer 翻成 D3D12 的描述：:51 COPY_SHADER 宏拷 VS/MS/AS/PS/GS 的字节码和哈希；另外是根签名、混合/光栅/深度模板、拓扑、RT 格式、输入布局。这个描述就是低层缓存的 key。"
+        },
+        {
+          "id": "createandadd",
+          "symbol": "FD3D12PipelineStateCacheBase::CreateAndAdd",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Pipelinestate.cpp",
+          "line": 749,
+          "lineText": "FD3D12PipelineState* const PipelineState = CreateAndAddToLowLevelCache(LowLevelDesc);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":749 CreateAndAddToLowLevelCache。"
+        },
+        {
+          "id": "lowcache",
+          "symbol": "FD3D12PipelineStateCacheBase::CreateAndAddToLowLevelCache",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Pipelinestate.cpp",
+          "line": 525,
+          "lineText": "AddToLowLevelCache(Desc, &PipelineState, [this](FD3D12PipelineState** PipelineState, const FD3D12LowLevelGraphicsPipelineStateDesc& Desc)",
+          "vsName": "CreateAndAddToLowLevelCache",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":525 AddToLowLevelCache(…, OnPSOCreated 回调)。AddToLowLevelCache（:558）在写锁里再查一次（别的线程可能刚建好），:581 new 一个占位 FD3D12PipelineState 放进表，:601 回调真正创建。"
+        },
+        {
+          "id": "onpso",
+          "symbol": "FD3D12PipelineStateCache::OnPSOCreated",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/Windows/WindowsD3D12PipelineState.cpp",
+          "line": 146,
+          "lineText": "PipelineState->Create(Args);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": ":136 bAsync 固定为 false（注释 FORT-243931：要同步拿到成功或失败，避免崩溃），:146 PipelineState->Create(Args)，:153 AddToDiskCache。"
+        },
+        {
+          "id": "creategps",
+          "symbol": "CreateGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/Windows/WindowsD3D12PipelineState.cpp",
+          "line": 967,
+          "lineText": "CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "同文件的静态函数（:938），调用方是 FD3D12PipelineState::Create（:1002，:1005）。:967 CreatePipelineStateWrapper。"
+        },
+        {
+          "id": "fromstream",
+          "symbol": "CreatePipelineStateFromStream",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/Windows/WindowsD3D12PipelineState.cpp",
+          "line": 758,
+          "lineText": "hr = Device->CreatePipelineState(Desc, IID_PPV_ARGS(&PSO));",
+          "threads": [
+            "RenderThread",
+            "TaskGraph"
+          ],
+          "threadSource": "source",
+          "note": "最终调 D3D12 的地方。有 pipeline library 时 :738 先 LoadPipeline 从库里取，取不到（E_INVALIDARG）:744 CreatePipelineState 再 :750 StorePipeline 存回库；没有库时 :758 Device->CreatePipelineState。驱动在这里编 PSO，耗时也在这里。"
+        },
+        {
+          "id": "cacheinit",
+          "symbol": "FD3D12PipelineStateCache::Init",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/Windows/WindowsD3D12PipelineState.cpp",
+          "line": 508,
+          "lineText": "FRWScopeLock Lock(DiskCachesCS, SLT_Write);",
+          "threads": [],
+          "note": "启动时初始化 D3D12 层的 PSO 缓存，调用方是 D3D12Adapter.cpp:1160（适配器初始化）。:508 加锁，:517-519 磁盘缓存文件，:525 起从 DiskBinaryCache 建 pipeline library，CreatePipelineStateFromStream 的 LoadPipeline / StorePipeline 用的就是它。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "getorcreate",
+          "to": "internal",
+          "siteLine": 2605,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "internal",
+          "to": "compilepso",
+          "siteLine": 2483,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "任务线程上 DoTask（:1757）调 CompilePSO"
+        },
+        {
+          "from": "internal",
+          "to": "rhicreate",
+          "siteLine": 2514,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "同步路径"
+        },
+        {
+          "from": "compilepso",
+          "to": "rhicreate",
+          "siteLine": 1821,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "rhicreate",
+          "to": "findloaded",
+          "siteLine": 584,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "findloaded",
+          "to": "lowdesc",
+          "siteLine": 714,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "rhicreate",
+          "to": "createandadd",
+          "siteLine": 595,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "createandadd",
+          "to": "lowcache",
+          "siteLine": 749,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "lowcache",
+          "to": "onpso",
+          "siteLine": 525,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 AddToLowLevelCache（:558）的回调（:601）"
+        },
+        {
+          "from": "onpso",
+          "to": "creategps",
+          "siteLine": 146,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FD3D12PipelineState::Create（:1002，:1005）"
+        },
+        {
+          "from": "creategps",
+          "to": "fromstream",
+          "siteLine": 967,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 CreatePipelineStateWrapper（:779，:817）"
+        }
+      ]
+    },
+    {
+      "id": "frame",
+      "title": "一帧：引擎 Tick → 视口 → Slate → 渲染器",
+      "rootIds": [
+        "looptick"
+      ],
+      "nodes": [
+        {
+          "id": "looptick",
+          "symbol": "FEngineLoop::Tick",
+          "file": "engine:Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+          "line": 5640,
+          "lineText": "GEngine->UpdateTimeAndHandleMaxTickRate();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "主循环每帧一次，在游戏线程上。和这几个书签有关的按执行顺序：:5640 UpdateTimeAndHandleMaxTickRate（算帧时间、限帧），:5806 GEngine->Tick（编辑器里是 UEditorEngine::Tick，画各个视口），:5935 FSlateApplication::Get().Tick（画 Slate 窗口）。每一步都是游戏线程准备数据，再 ENQUEUE 给渲染线程。"
+        },
+        {
+          "id": "waittime",
+          "symbol": "UEngine::UpdateTimeAndHandleMaxTickRate",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UnrealEngine.cpp",
+          "line": 2599,
+          "lineText": "FPlatformProcess::SleepNoStats(0.005f);",
+          "vsName": "WaitTime",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "限帧：编辑器节流时（:2595 GIsEditor && ShouldThrottleCPUUsage），:2599 每次 SleepNoStats(0.005) 睡 5ms，循环里 :2600 PumpMessages，直到够了最短帧时间。帧率被压低时游戏线程停在这里。"
+        },
+        {
+          "id": "edtick",
+          "symbol": "UEditorEngine::Tick",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/EditorEngine.cpp",
+          "line": 2078,
+          "lineText": "bool bWasNonRealtimeViewportDraw = UpdateSingleViewportClient(GCurrentLevelEditingViewportClient, bAllowNonRealtimeViewports, bUpdateLinkedOrthoViewports);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":2078 先更新当前关卡编辑视口，:2107 再循环其余视口，都走 UpdateSingleViewportClient。"
+        },
+        {
+          "id": "updvp",
+          "symbol": "UEditorEngine::UpdateSingleViewportClient",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/EditorEngine.cpp",
+          "line": 2371,
+          "lineText": "InViewportClient->Viewport->Draw();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":2371 Viewport->Draw()。"
+        },
+        {
+          "id": "vpdraw",
+          "symbol": "FViewport::Draw",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UnrealClient.cpp",
+          "line": 1850,
+          "lineText": "ViewportClient->Draw(this, &Canvas);",
+          "vsName": "UnrealClient->Draw",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1847 建 FCanvas，:1850 ViewportClient->Draw(this, &Canvas)（虚函数：关卡编辑视口进 FEditorViewportClient::Draw；你的 TPViewport 进 FRenderTestViewportClient::Draw，RenderTestViewportClient.cpp:28，没调 Super），:1852 Canvas.Flush_GameThread 提交 canvas 上积累的 2D 元素。"
+        },
+        {
+          "id": "edvcdraw",
+          "symbol": "FEditorViewportClient::Draw",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/EditorViewportClient.cpp",
+          "line": 4118,
+          "lineText": "GetRendererModule().BeginRenderingViewFamily(Canvas,&ViewFamily);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "组装 FSceneViewFamily 和 FSceneView（相机、显示标志等），:4118 GetRendererModule().BeginRenderingViewFamily 交给渲染器模块。"
+        },
+        {
+          "id": "beginvf",
+          "symbol": "FRendererModule::BeginRenderingViewFamilies",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp",
+          "line": 4673,
+          "lineText": "ENQUEUE_RENDER_COMMAND(FDrawSceneCommand)(",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "从 BeginRenderingViewFamily（:4527，:4529）进来。游戏线程上创建 FSceneRenderer，:4673 ENQUEUE_RENDER_COMMAND(FDrawSceneCommand) 把渲染交给渲染线程。"
+        },
+        {
+          "id": "rvf",
+          "symbol": "RenderViewFamilies_RenderThread",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp",
+          "line": 4410,
+          "lineText": "SceneRenderer->Render(GraphBuilder);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "渲染线程上：:4410 SceneRenderer->Render(GraphBuilder) 只是往 RDG 里添加 pass，:4415 GraphBuilder.Execute() 才编译这张图、分配资源、执行各 pass 录 RHI 命令。"
+        },
+        {
+          "id": "b38",
+          "symbol": "FDeferredShadingSceneRenderer::Render",
+          "file": "engine:Engine/Source/Runtime/Renderer/Private/DeferredShadingRenderer.cpp",
+          "line": 3274,
+          "lineText": "CompositionLighting.ProcessAfterOcclusion(GraphBuilder);",
+          "vsName": "Bookmark38",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "延迟渲染器一帧的主体（:2411 起，很长）。书签在遮挡阶段的 lambda 里：:3271 RenderOcclusion 之后 :3274 CompositionLighting.ProcessAfterOcclusion(GraphBuilder)。这里只是添加 pass，执行要等 GraphBuilder.Execute。"
+        },
+        {
+          "id": "b53",
+          "symbol": "FRDGBuilder::BeginResourceRHI",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderGraphBuilder.cpp",
+          "line": 3547,
+          "lineText": "check(Texture);",
+          "vsName": "Bookmark53",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "RDG 纹理第一次被 pass 用到时才分配真正的 RHI 纹理：:3549 已经有了就返回；:3569-3579 能用 transient 分配器就从那里拿（同一帧里不重叠的资源可以共用显存）；否则 :3599 GRenderTargetPool.FindFreeElement 从池里找。"
+        },
+        {
+          "id": "canvasflush",
+          "symbol": "FCanvas::Flush_GameThread",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UserInterface/Canvas.cpp",
+          "line": 862,
+          "lineText": "FCanvasRenderThreadScope RenderThreadScope(*this);",
+          "vsName": "Bookmark54",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":862 FCanvasRenderThreadScope：作用域结束时析构函数（:558）ENQUEUE DispatchCanvasRenderCommands（:562），把这一批 canvas 绘制交给渲染线程。"
+        },
+        {
+          "id": "slatedraw",
+          "symbol": "FSlateApplication::PrivateDrawWindows",
+          "file": "engine:Engine/Source/Runtime/Slate/Private/Framework/Application/SlateApplication.cpp",
+          "line": 1341,
+          "lineText": "DrawWindowAndChildren(CurrentWindow, DrawWindowArgs);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "游戏线程上遍历窗口（:1334-1369 DrawWindowAndChildren），每个控件 OnPaint 生成绘制元素（只是数据）；:1384 Renderer->DrawWindows 把元素交给 Slate 渲染器。"
+        },
+        {
+          "id": "svpaint",
+          "symbol": "SViewport::OnPaint",
+          "file": "engine:Engine/Source/Runtime/Slate/Private/Widgets/SViewport.cpp",
+          "line": 152,
+          "lineText": "if (ViewportInterfacePin.IsValid())",
+          "vsName": "ViewportInterfacePin--OnDrawViewport",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "SViewport 是把 3D 视口嵌进 Slate 的控件。:152 取 ViewportInterface，:154 OnDrawViewport（FSceneViewport::OnDrawViewport，SceneViewport.cpp:386，只处理尺寸变化，不画场景），:162 FSlateDrawElement::MakeViewport 把视口的 render target 当成一个绘制元素。场景本身由 FViewport::Draw 那一支画。"
+        },
+        {
+          "id": "slaterhi",
+          "symbol": "FSlateRHIRenderer::DrawWindows_Private",
+          "file": "engine:Engine/Source/Runtime/SlateRHIRenderer/Private/SlateRHIRenderer.cpp",
+          "line": 1722,
+          "lineText": "ENQUEUE_RENDER_COMMAND(SlateDrawWindowsCommand)(",
+          "vsName": "SlateRHIRender--DrawWindow_RenderThread",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "从 DrawWindows（:1572，:1574）进来。游戏线程上整理元素批次，:1722 ENQUEUE SlateDrawWindowsCommand，渲染线程上 :1725 调 DrawWindow_RenderThread。"
+        },
+        {
+          "id": "slatert",
+          "symbol": "FSlateRHIRenderer::DrawWindow_RenderThread",
+          "file": "engine:Engine/Source/Runtime/SlateRHIRenderer/Private/SlateRHIRenderer.cpp",
+          "line": 1187,
+          "lineText": "RenderSlateBatch(BackBuffer, bClear, bHdrTarget, ViewportInfo, ViewMatrix, BatchData, RHICmdList, ViewportWidth, ViewportHeight, DrawCommandParams, RenderingPolicy, PostProcessBuffer);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":1187 RenderSlateBatch(BackBuffer, …) 把这一批元素画进 back buffer。渲染线程上把 Slate 元素画进窗口的 back buffer（视口的 render target 作为一张贴图画进去），:1489 EndDrawingViewport 结束并 present。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "looptick",
+          "to": "waittime",
+          "siteLine": 5640,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "looptick",
+          "to": "edtick",
+          "siteLine": 5806,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "GEngine 在编辑器里是 UEditorEngine（虚函数）"
+        },
+        {
+          "from": "edtick",
+          "to": "updvp",
+          "siteLine": 2078,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "updvp",
+          "to": "vpdraw",
+          "siteLine": 2371,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "vpdraw",
+          "to": "edvcdraw",
+          "siteLine": 1850,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数，关卡编辑视口"
+        },
+        {
+          "from": "vpdraw",
+          "to": "canvasflush",
+          "siteLine": 1852,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "edvcdraw",
+          "to": "beginvf",
+          "siteLine": 4118,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 BeginRenderingViewFamily（SceneRendering.cpp:4527，:4529）"
+        },
+        {
+          "from": "beginvf",
+          "to": "rvf",
+          "siteLine": 4673,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "ENQUEUE FDrawSceneCommand，lambda 在渲染线程 :4679 调进来"
+        },
+        {
+          "from": "rvf",
+          "to": "b38",
+          "siteLine": 4410,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "Render 是虚函数，延迟渲染路径进 FDeferredShadingSceneRenderer"
+        },
+        {
+          "from": "rvf",
+          "to": "b53",
+          "siteLine": 4415,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRDGBuilder::Execute（RenderGraphBuilder.cpp:1691）→ :1800 BeginResourcesRHI（:2936）→ :2942"
+        },
+        {
+          "from": "looptick",
+          "to": "slatedraw",
+          "siteLine": 5935,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FSlateApplication::Tick（:1475，:1513）→ TickAndDrawWidgets（:1583，:1654）→ DrawWindows（:1074，:1077）"
+        },
+        {
+          "from": "slatedraw",
+          "to": "svpaint",
+          "siteLine": 1341,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true,
+          "note": "经 DrawWindowAndChildren（:1092）→ 窗口 → 控件树逐层 OnPaint；中间几层没逐层读"
+        },
+        {
+          "from": "slatedraw",
+          "to": "slaterhi",
+          "siteLine": 1384,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FSlateRHIRenderer::DrawWindows（:1572，:1574）"
+        },
+        {
+          "from": "slaterhi",
+          "to": "slatert",
+          "siteLine": 1722,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "渲染线程上 :1725 调用"
+        }
+      ]
+    },
+    {
+      "id": "material-shaders",
+      "title": "材质：编译 shader map、RHI shader 与 uniform 表达式",
+      "rootIds": [
+        "begincompile",
+        "createrhishader",
+        "cacheub",
+        "mateditor",
+        "globalsm"
+      ],
+      "nodes": [
+        {
+          "id": "begincompile",
+          "symbol": "FMaterial::BeginCompileShaderMap",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialShared.cpp",
+          "line": 3070,
+          "lineText": "bSuccess = Translate(ShaderMapId, StaticParameterSet, Platform, TargetPlatform, NewCompilationOutput, MaterialEnvironment);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "材质编译的起点（:3050）：:3070 Translate 把材质节点图翻译成 HLSL，:3102 NewShaderMap->Compile 为各顶点工厂和 pass 生成编译任务并提交；要求同步时 :3111 当场 FinalizeContent。"
+        },
+        {
+          "id": "smcompile",
+          "symbol": "FMaterialShaderMap::Compile",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialShader.cpp",
+          "line": 2189,
+          "lineText": "if (SubmitCompileJobs(CompilingId, Material, MaterialEnvironment, CompilePriority) == 0)",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":2189 SubmitCompileJobs（:1794），里面 :2037 GShaderCompilingManager->SubmitJobs 把任务交给 ShaderCompileWorker 进程并行编译。"
+        },
+        {
+          "id": "b48",
+          "symbol": "FShaderCompilingManager::ProcessAsyncResults",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp",
+          "line": 5449,
+          "lineText": "ProcessCompiledShaderMaps(PendingFinalizeShaderMaps, TimeBudget);",
+          "vsName": "Bookmark48",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "游戏线程在 ProcessAsyncTasks（:4067，:4069 / :4080）里调这里收编译结果。:5449 把已完成的 shader map 交给 ProcessCompiledShaderMaps，带时间预算，处理不完下一帧接着做。"
+        },
+        {
+          "id": "b49",
+          "symbol": "FShaderCompilingManager::ProcessCompiledShaderMaps",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp",
+          "line": 4735,
+          "lineText": "CompilingShaderMap->ProcessCompilationResults(FinishedJobs, JobIndex, TimeBudget);",
+          "vsName": "Bookmark49",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":4735 CompilingShaderMap->ProcessCompilationResults：把每个编译 job 的结果放进 shader map。"
+        },
+        {
+          "id": "pcr",
+          "symbol": "FMaterialShaderMap::ProcessCompilationResults",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialShader.cpp",
+          "line": 2308,
+          "lineText": "FShader* Shader = ProcessCompilationResultsForSingleJob(SingleJob, nullptr, MaterialShaderMapHash);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "逐个 job 处理：单个 shader 走 :2308，shader pipeline 走 :2355，都调 ProcessCompilationResultsForSingleJob。"
+        },
+        {
+          "id": "singlejob",
+          "symbol": "FMaterialShaderMap::ProcessCompilationResultsForSingleJob",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialShader.cpp",
+          "line": 2261,
+          "lineText": "Shader = MeshShaderMap->FindOrAddShader(MeshMaterialShaderType->GetHashedName(), CurrentJob.Key.PermutationId, Shader);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":2256 FinishCompileShader 把编译输出做成 FShader（字节码进 shader map 的代码资源），:2261 MeshShaderMap->FindOrAddShader 按顶点工厂放进对应的 mesh shader map。这里还没有 RHI shader，见 CreateRHIShaderOrCrash。"
+        },
+        {
+          "id": "createrhishader",
+          "symbol": "FShaderMapResource_InlineCode::CreateRHIShaderOrCrash",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/ShaderResource.cpp",
+          "line": 664,
+          "lineText": "TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapResource_InlineCode::CreateRHIShaderOrCrash);",
+          "vsName": "Bookmark52",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "none",
+          "note": "RHI shader 按需创建：GetShader 发现这个下标还没有 RHI shader 时（Shader.h:367）调 CreateShaderOrCrash（ShaderResource.cpp:597，:602）进这里，:706-711 按阶段 RHICreateVertexShader / PixelShader … 用字节码创建。线程是推断（一般是渲染时第一次用到）。D3D12 的 RHICreate*Shader 只保存字节码，真正编成 GPU 指令在建 PSO 时（看“PSO”链路；这一句也是推断）。"
+        },
+        {
+          "id": "cacheub",
+          "symbol": "FMaterialRenderProxy::CacheUniformExpressions_GameThread",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialRenderProxy.cpp",
+          "line": 471,
+          "lineText": "if (FApp::CanEverRender())",
+          "vsName": "Bookmark55",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "材质参数变了或首次使用时在游戏线程调：:471 CanEverRender 才继续，:476 ENQUEUE FCacheUniformExpressionsCommand，渲染线程上 :479 CacheUniformExpressions。"
+        },
+        {
+          "id": "b56",
+          "symbol": "FMaterialRenderProxy::CacheUniformExpressions",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Materials/MaterialRenderProxy.cpp",
+          "line": 448,
+          "lineText": "bool bUsingNewLoader = EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME && GEventDrivenLoaderEnabled;",
+          "vsName": "Bookmark56",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":446 InitResource 把 proxy 注册成渲染资源（注释：好在释放时收到通知、释放 uniform buffer）；:458-459 记进 DeferredUniformExpressionCacheRequests；:461 让旧缓存失效；:463 GDeferUniformExpressionCaching 为假时 :465 立即 UpdateDeferredCachedUniformExpressions，计算 uniform 表达式填 uniform buffer（这一步没读，推断）。书签所在 :448 只是判断是否用新的加载器（EDL）。"
+        },
+        {
+          "id": "mateditor",
+          "symbol": "FMaterialEditor::UpdateMaterialinfoList_Old",
+          "file": "engine:Engine/Source/Editor/MaterialEditor/Private/MaterialEditor.cpp",
+          "line": 3023,
+          "lineText": "if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())",
+          "vsName": "Bookmark46",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "材质编辑器的统计面板（指令数等）。FMaterialEditor::Tick（:1735，:1738）调进来，:3023 GetGameThreadShaderMap() 取游戏线程侧的 shader map 读统计。FMaterial 给游戏线程和渲染线程各留一个 shader map 指针，这里用的是游戏线程那个。"
+        },
+        {
+          "id": "globalsm",
+          "symbol": "FGlobalShaderMap::FGlobalShaderMap",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/GlobalShader.h",
+          "line": 193,
+          "lineText": "explicit FGlobalShaderMap(EShaderPlatform InPlatform);",
+          "vsName": "FGlobalShaderMap",
+          "threads": [],
+          "note": "全局 shader（不依赖材质，比如后处理、你插件里的 SimpleShader）的容器。这里是头文件里的构造函数声明，定义在 GlobalShader.cpp:601；每个平台一份，ShaderCompiler.cpp:7637 / :7668 GGlobalShaderMap[Platform] = new FGlobalShaderMap。你的 TPViewport 在 SimpleShader.cpp:122 GetGlobalShaderMap(GMaxRHIFeatureLevel) 取它，:123-124 用 TShaderMapRef 拿 VS / PS。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "begincompile",
+          "to": "smcompile",
+          "siteLine": 3102,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "smcompile",
+          "to": "b48",
+          "siteLine": 2189,
+          "kind": "queue",
+          "evidence": "none",
+          "tree": true,
+          "note": "SubmitJobs 之后由 ShaderCompileWorker 进程编译，游戏线程之后在 ProcessAsyncResults 收结果；中间的任务分发和进程通信没读"
+        },
+        {
+          "from": "b48",
+          "to": "b49",
+          "siteLine": 5449,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "b49",
+          "to": "pcr",
+          "siteLine": 4735,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "pcr",
+          "to": "singlejob",
+          "siteLine": 2308,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "cacheub",
+          "to": "b56",
+          "siteLine": 476,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "渲染线程上 :479 调用"
+        }
+      ]
+    },
+    {
+      "id": "tpviewport-init-draw",
+      "title": "TPViewport：初始化 → DrawIndexedPrimitive 录制",
+      "rootIds": [
+        "tp1-shadertype",
+        "tp1-gvb",
+        "tp1-d3dinit",
+        "tp1-tabclick",
+        "tp1-updvp"
+      ],
+      "nodes": [
+        {
+          "id": "tp1-shadertype",
+          "symbol": "IMPLEMENT_SHADER_TYPE(FSimpleShaderVS / FSimpleShaderPS)",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 21,
+          "lineText": "IMPLEMENT_SHADER_TYPE(, FSimpleShaderVS, TEXT(\"/Plugin/TPViewport/Private/SimpleShader.usf\"), TEXT(\"MainVS\"), SF_Vertex)",
+          "threads": [],
+          "note": "DLL 加载时的静态注册：把 FSimpleShaderVS / PS 登记成 global shader 类型，同一个 .usf，入口分别是 MainVS / MainPS（:21-22）。这里不编译：启动时编 global shader map 才把它们编进去（这段没读，看“材质”链路的 FGlobalShaderMap）。SimpleShader.h:32 ShouldCompilePermutation 只要求 SM5。"
+        },
+        {
+          "id": "tp1-gvb",
+          "symbol": "TGlobalResource<FSimpleVertexBuffer> GSimpleVertexBuffer",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 50,
+          "lineText": "TGlobalResource<FSimpleVertexBuffer> GSimpleVertexBuffer;",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "三个全局渲染资源：:50 顶点缓冲，:72 顶点声明，:93 索引缓冲。它们是 DLL 里的全局变量，模块加载（PostConfigInit）时构造：这时还没有 RHI，渲染线程也还没启动。"
+        },
+        {
+          "id": "tp1-initglobal",
+          "symbol": "TGlobalResource::InitGlobalResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/RenderResource.h",
+          "line": 541,
+          "lineText": "((ResourceType*)this)->InitResource();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "构造函数（:514）调进来。:538 IsInRenderingThread()：渲染线程还没起（GRenderThreadId == 0）时，在游戏线程上也返回真（ThreadingBase.cpp:266-267），所以走 :541 直接 InitResource，不走 :546 BeginInitResource。"
+        },
+        {
+          "id": "tp1-initresstatic",
+          "symbol": "FRenderResource::InitResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 247,
+          "lineText": "LocalListIndex = FRenderResourceList::Get().Allocate(this);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":244 RHI 还没初始化（GIsRHIInitialized 为假），:247 只把自己登记进全局 FRenderResourceList；:255 的分支不进，InitRHI 推迟到 RHI 初始化时统一补调（下面 FD3D12DynamicRHI::Init 那一支）。"
+        },
+        {
+          "id": "tp1-d3dinit",
+          "symbol": "FD3D12DynamicRHI::Init",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/Windows/WindowsD3D12Device.cpp",
+          "line": 1746,
+          "lineText": "FRenderResource::InitPreRHIResources();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "引擎启动时 RHIInit（LaunchEngineLoop.cpp:3207）在游戏线程上走到这里（中间 PlatformCreateDynamicRHI 那几层没读）。:1737 InitializeSubmissionPipe 建 D3D12 的提交线程（第二条链路用到）；:1739 初始化立即命令列表的 context；:1746 给之前登记的资源补调 InitRHI；:1747 才把 GIsRHIInitialized 置真。"
+        },
+        {
+          "id": "tp1-prerhi",
+          "symbol": "FRenderResource::InitPreRHIResources",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 209,
+          "lineText": "ResourceList.ForEach([](FRenderResource* Resource) { Resource->InitRHI(); });",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":209 对列表里每个资源调 InitRHI，:211 再调 InitDynamicRHI。你的三个全局资源在这里才真正建 GPU 对象。"
+        },
+        {
+          "id": "tp1-vbinit",
+          "symbol": "FSimpleVertexBuffer::InitRHI",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 46,
+          "lineText": "VertexBufferRHI = RHICreateVertexBuffer(Vertices.GetResourceDataSize(), BUF_Static | BUF_VertexBuffer, CreateInfo);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":35-43 在 CPU 上填 3 个顶点（位置 + 颜色），放进 TResourceArray；:45 CreateInfo 指向这块数据；:46 RHICreateVertexBuffer 建 GPU 缓冲并上传初始数据。注意 SimpleShader.usf 的 MainVS 按 SV_VertexID 写死了位置和颜色（.usf:20-44，只有 m_nType == 0 时顶点 0 用 InColor），ATTRIBUTE0 的位置实际没用上。"
+        },
+        {
+          "id": "tp1-ibinit",
+          "symbol": "FSimpleIndexBuffer::InitRHI",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 89,
+          "lineText": "IndexBufferRHI = RHICreateIndexBuffer(sizeof(uint16), IndexBuffer.GetResourceDataSize(), BUF_Static, CreateInfo);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "索引 {0, 1, 2}，16 位（stride = sizeof(uint16)）。:89 和顶点缓冲走同一个 CreateBuffer，只是用途标志多了 IndexBuffer。"
+        },
+        {
+          "id": "tp1-vdinit",
+          "symbol": "FColorVertexDeclaration::InitRHI",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 63,
+          "lineText": "VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":61-62 两个元素：Position（ATTRIBUTE0，偏移 0）和 Color（ATTRIBUTE1，偏移 16），stride 32；:63 从 PipelineStateCache 取或建顶点声明（PipelineStateCache.cpp:2981）。它只是 PSO 的输入布局描述，不占 GPU 内存。"
+        },
+        {
+          "id": "tp1-createbuf",
+          "symbol": "FRHICommandListBase::CreateBuffer",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 799,
+          "lineText": "FBufferRHIRef Buffer = GDynamicRHI->RHICreateBuffer(*this, Size, Usage, Stride, ResourceState, CreateInfo);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "RHICreateVertexBuffer（:5416 → :5403）和 RHICreateIndexBuffer（:5379 → :5366）都转到立即命令列表的 CreateBuffer；:799 交给当前 RHI（D3D12）。"
+        },
+        {
+          "id": "tp1-d3dcreatebuf",
+          "symbol": "FD3D12DynamicRHI::CreateD3D12Buffer",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Buffer.cpp",
+          "line": 555,
+          "lineText": "Buffer->UploadResourceData(*RHICmdList, CreateInfo.ResourceArray, DesiredState);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "从 FD3D12DynamicRHI::RHICreateBuffer（:505，:520）进来。先在 DEFAULT 堆给缓冲分配位置；带初始数据（ResourceArray）时 :555 UploadResourceData 上传。"
+        },
+        {
+          "id": "tp1-uploadbuf",
+          "symbol": "FD3D12Buffer::UploadResourceData",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Buffer.cpp",
+          "line": 220,
+          "lineText": "pData = SrcResourceLoc.GetParentDevice()->GetDefaultFastAllocator().Allocate(BufferSize, 4UL, &SrcResourceLoc);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "和纹理上传同一个套路：:220 从 FastAllocator 拿一块上传内存（UPLOAD 堆，CPU 可写），:223 memcpy 进去；然后要么 :228-230 当场在默认 context 上录 CopyBufferRegion（:165），要么 :234 包成命令入队。启动时走哪一支取决于 IsBottomOfPipe()，没在运行时确认。:239 Discard 丢掉 CPU 侧数组。"
+        },
+        {
+          "id": "tp1-tabclick",
+          "symbol": "FTPViewportModule::PluginButtonClicked",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/TPViewport.cpp",
+          "line": 106,
+          "lineText": "FGlobalTabmanager::Get()->TryInvokeTab(TPViewportTabName);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "点菜单 / 工具栏按钮（StartupModule :36-39 绑的命令）时调用，:106 让 Tab 管理器打开 TPViewport 页签。"
+        },
+        {
+          "id": "tp1-spawntab",
+          "symbol": "FTPViewportModule::OnSpawnPluginTab",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/TPViewport.cpp",
+          "line": 97,
+          "lineText": "SNew(SMyEditorViewport)",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "Tab 管理器调 StartupModule :43 注册的生成函数。:94-98 建 SDockTab，内容是 SMyEditorViewport。"
+        },
+        {
+          "id": "tp1-sevconstruct",
+          "symbol": "SEditorViewport::Construct",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/SEditorViewport.cpp",
+          "line": 67,
+          "lineText": "Client = MakeEditorViewportClient();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "SMyEditorViewport 没覆写 Construct，用基类的。:67 MakeEditorViewportClient（虚函数，进你的覆写）；:74 new FSceneViewport(Client, ViewportWidget)，之后 Draw 收到的 FViewport 就是它；:76 SetViewportInterface 把它挂到 SViewport 控件上。"
+        },
+        {
+          "id": "tp1-makeclient",
+          "symbol": "SMyEditorViewport::MakeEditorViewportClient",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/TPViewport.cpp",
+          "line": 71,
+          "lineText": "MyViewportClient = MakeShareable(new FRenderTestViewportClient());",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":71 new FRenderTestViewportClient，由这个控件的 TSharedPtr 持有。"
+        },
+        {
+          "id": "tp1-ctor",
+          "symbol": "FRenderTestViewportClient::FRenderTestViewportClient",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/RenderTestViewportClient.cpp",
+          "line": 13,
+          "lineText": "renderer.LoadImageToTexture2D(FileName, InTexture, Width, Height);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "一次性的初始化：:10 基类 FEditorViewportClient(nullptr)；:13 读 Source/data/Result.PNG 建输入纹理 InTexture（CreateTexture 就是从这里一路触发的）；:14-16 建 1024×1024 的 RenderTarget。RenderTestViewportClient.h:20-25 AddReferencedObjects 把两张纹理报给 GC，防止被回收。"
+        },
+        {
+          "id": "tp1-edvcctor",
+          "symbol": "FEditorViewportClient::FEditorViewportClient",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/EditorViewportClient.cpp",
+          "line": 484,
+          "lineText": "ViewIndex = GEditor->AddViewportClients(this);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":445 bIsRealtime(false)：默认不是实时视口；:484 登记进 GEditor 的 AllViewportClients，UEditorEngine::Tick 每帧遍历这个列表（EditorEngine.cpp:2087）。"
+        },
+        {
+          "id": "tp1-loadimg",
+          "symbol": "FSimpleRenderer::LoadImageToTexture2D",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 271,
+          "lineText": "InTexture->UpdateResource();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "全在游戏线程，全是 CPU 内存：:237 读 PNG 文件字节，:255-260 ImageWrapper 解码成 BGRA8，:264 CreateTransient 建 UTexture2D，:268-270 BulkData Lock → Memcpy → Unlock 把像素写进 mip0 的 CPU 缓冲。:271 UpdateResource 才开始建渲染资源。"
+        },
+        {
+          "id": "tp1-createtransient",
+          "symbol": "UTexture2D::CreateTransient",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Texture2D.cpp",
+          "line": 1060,
+          "lineText": "NewTexture->SetPlatformData(new FTexturePlatformData());",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1054 NewObject<UTexture2D>（transient 包，不存盘），:1060 new FTexturePlatformData 记尺寸和格式，:1069-1076 建 mip0 并在 BulkData 里分配 CPU 内存。只有 UObject 和 CPU 数据，没有 GPU 资源。"
+        },
+        {
+          "id": "tp1-updateres",
+          "symbol": "UTexture::UpdateResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Texture.cpp",
+          "line": 264,
+          "lineText": "FTextureResource* NewResource = CreateResource();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":258 先释放旧资源；:264 CreateResource（虚函数）new 出渲染侧对象；:324 SetResource 挂到 UObject 上；:340 ENQUEUE SetTextureReference；:346 BeginInitResource 把 RHI 创建交给渲染线程。游戏线程到这里就返回，不等纹理建好。"
+        },
+        {
+          "id": "tp1-t2dcreateres",
+          "symbol": "UTexture2D::CreateResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Texture2D.cpp",
+          "line": 1000,
+          "lineText": "FTexture2DResource* Texture2DResource = new FTexture2DResource(this, PostInitState);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "编辑器下先看平台数据是不是还在异步编译（:927-942）；CreateTransient 建的纹理直接走 :1000 new FTexture2DResource(this, PostInitState)。"
+        },
+        {
+          "id": "tp1-t2dresctor",
+          "symbol": "FTexture2DResource::FTexture2DResource",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Rendering/Texture2DResource.cpp",
+          "line": 34,
+          "lineText": "InOwner->GetMipData(State.LODCountToAssetFirstLODIdx(State.NumRequestedLODs), MipData.GetData() + State.LODCountToFirstLODIdx(State.NumRequestedLODs));",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "仍在游戏线程。:33 按 mip 数分配指针数组 MipData，:34 GetMipData → TryLoadMips（TextureDerivedData.cpp:3001 → :2121 BulkData.GetCopy）把 mip0 的像素再拷一份到 MipData。渲染线程之后在 CreateTexture :140 GetData 里读的就是这一份。"
+        },
+        {
+          "id": "tp1-begininit",
+          "symbol": "BeginInitResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 374,
+          "lineText": "ENQUEUE_RENDER_COMMAND(InitCommand)(",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":374 ENQUEUE，lambda 在渲染线程上 :377 调 InitResource。ENQUEUE 之后怎么到渲染线程，看“渲染命令”链路。"
+        },
+        {
+          "id": "tp1-initresrt",
+          "symbol": "FRenderResource::InitResource",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line": 259,
+          "lineText": "InitRHI();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "这次 RHI 已经初始化：:255 分支成立，:258 InitDynamicRHI、:259 InitRHI（虚函数，进 FTexture2DResource）。"
+        },
+        {
+          "id": "tp1-t2dinitrhi",
+          "symbol": "FTexture2DResource::InitRHI",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Rendering/Texture2DResource.cpp",
+          "line": 100,
+          "lineText": "FStreamableTextureResource::InitRHI();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "ProxiedResource 为空（不是编译中的占位资源），走 :100 基类的 InitRHI。"
+        },
+        {
+          "id": "tp1-streaminit",
+          "symbol": "FStreamableTextureResource::InitRHI",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Rendering/StreamableTextureResource.cpp",
+          "line": 186,
+          "lineText": "CreateTexture();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":180 不是部分驻留纹理，走 :186 CreateTexture（虚函数）；之后 :192-194 设名字，:198 RHIUpdateTextureReference 更新纹理引用。"
+        },
+        {
+          "id": "tp1-createtex",
+          "symbol": "FTexture2DResource::CreateTexture",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/Rendering/Texture2DResource.cpp",
+          "line": 117,
+          "lineText": "TextureRHI = RHICreateTexture(Desc);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "和“Texture2D 创建与上传”链路接上：:117 RHICreateTexture（DEFAULT 堆分配 + 建默认 SRV），:139 Lock 拿上传内存，:140 GetData 从 MipData 拷像素，:141 Unlock 录拷贝命令。:117 之后 TextureRHI 才非空，FSimpleRenderer::Render :181 在游戏线程读的就是它。"
+        },
+        {
+          "id": "tp1-rtinit",
+          "symbol": "UTextureRenderTarget2D::InitAutoFormat",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/TextureRenderTarget2D.cpp",
+          "line": 130,
+          "lineText": "UpdateResource();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "同一个 UpdateResource 流程，资源类型换成 FTextureRenderTarget2DResource；渲染线程上 InitDynamicRHI（TextureRenderTarget2D.cpp:634 / :640）RHICreateTexture 建可渲染纹理。细节看“资源初始化”链路。"
+        },
+        {
+          "id": "tp1-updvp",
+          "symbol": "UEditorEngine::UpdateSingleViewportClient",
+          "file": "engine:Engine/Source/Editor/UnrealEd/Private/EditorEngine.cpp",
+          "line": 2394,
+          "lineText": "InViewportClient->Viewport->Draw();",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "每帧 UEditorEngine::Tick 在 :2107 对 AllViewportClients 逐个调进来（前提 :2095 IsVisible 且 GetScene() 非空；你的客户端没有 PreviewScene，GetWorld 退回 GWorld，EditorViewportClient.cpp:3830）。你的客户端不是实时视口，不走 :2371，而是 :2394：只有 bNeedsRedraw 为真才画（什么时候置真没读，推断是鼠标、尺寸变化等 Invalidate）。上游 Tick 看“一帧”链路。"
+        },
+        {
+          "id": "tp1-vpdraw",
+          "symbol": "FViewport::Draw",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UnrealClient.cpp",
+          "line": 1850,
+          "lineText": "ViewportClient->Draw(this, &Canvas);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":1847 建 FCanvas，:1850 ViewportClient->Draw（虚函数，进你的覆写），:1852 Canvas.Flush_GameThread 把 Canvas 上积累的 2D 元素（包括你画的 Tile）交给渲染线程。"
+        },
+        {
+          "id": "tp1-rtvdraw",
+          "symbol": "FRenderTestViewportClient::Draw",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/Private/RenderTestViewportClient.cpp",
+          "line": 69,
+          "lineText": "renderer.Render(RenderTarget, InTexture, [](){});",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "没调 FEditorViewportClient::Draw，所以不建 FSceneViewFamily、不进延迟渲染器。:38 Canvas 清屏；r.MyTest 默认 1（:21-26），走 :69 Render：只 ENQUEUE，不等；:70-72 FCanvasTileItem 把 RenderTarget 当贴图画满视口；:84 SaveRenderTargetToFile 每次 Draw 都把 RT 读回存 PNG（会阻塞游戏线程，第二条链路从这里展开）。"
+        },
+        {
+          "id": "tp1-render",
+          "symbol": "FSimpleRenderer::Render",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 185,
+          "lineText": "ENQUEUE_RENDER_COMMAND(CaptureCommand)(",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "游戏线程：:175 取 RT 的渲染资源指针；:181 读 InputTexture 的 TextureRHI，按值捕获进 lambda（引用计数 +1）；:185 ENQUEUE。注意 :181 在游戏线程读的 TextureRHI 是渲染线程 InitRHI 里写的：构造时发的 InitResource 通常早已执行完；若还没执行就拿到空引用，:107-109 会退回 GWhiteTexture（推断，没在运行时确认）。"
+        },
+        {
+          "id": "tp1-capture",
+          "symbol": "CaptureCommand（ENQUEUE 的 lambda）",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 189,
+          "lineText": "DrawTestShaderRenderTarget_RenderThread(RHICmdList, TextureRenderTargetResource, 1, InputTextureRHI);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "渲染线程执行 ENQUEUE 的 lambda，RHICmdList 是立即命令列表 FRHICommandListImmediate。:189 nType 写死为 1（纹理采样）；:191-194 OnRenderCompleted 这里传的是空 lambda。"
+        },
+        {
+          "id": "tp1-drawrt",
+          "symbol": "DrawTestShaderRenderTarget_RenderThread",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 144,
+          "lineText": "RHICmdList.DrawIndexedPrimitive(",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "一次 draw 的录制顺序：:115 BeginRenderPass → :119 SetViewport → :122-124 取 global shader → :128 ApplyCachedRenderTargets（用 BeginRenderPass 缓存的 RT 格式填 PSO 初始化器）→ :129-135 深度 / 混合 / 光栅 / 拓扑 / 顶点声明 / VS / PS → :136 SetGraphicsPipelineState → :139-140 设参数 → :142 SetStreamSource → :144 DrawIndexedPrimitive → :154 EndRenderPass。全部只是往命令列表里录命令，RHI 线程和 GPU 都没动。"
+        },
+        {
+          "id": "tp1-beginrp",
+          "symbol": "FRHICommandList::BeginRenderPass",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3898,
+          "lineText": "ALLOC_COMMAND(FRHICommandBeginRenderPass)(InInfo, NameCopy);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":3891 Bypass（不录、直接执行）时当场调 context；平常 :3897 拷一份 pass 名，:3898 录 FRHICommandBeginRenderPass；:3901 CacheActiveRenderTargets 把 RT 记进命令列表的 PersistentState，ApplyCachedRenderTargets（:3631）就从这里读格式。DontLoad_Store：不清屏，也不读旧内容。"
+        },
+        {
+          "id": "tp1-setvp",
+          "symbol": "FRHICommandList::SetViewport",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3606,
+          "lineText": "ALLOC_COMMAND(FRHICommandSetViewport)(MinX, MinY, MinZ, MaxX, MaxY, MaxZ);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":3606 录 FRHICommandSetViewport（0,0 到 RT 尺寸）。"
+        },
+        {
+          "id": "tp1-rhishader",
+          "symbol": "TShaderRefBase::GetRHIShaderBase",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/Shader.h",
+          "line": 1073,
+          "lineText": "RHIShader = GetResourceChecked().GetShader(ShaderContent->GetResourceIndex());",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":122 GetGlobalShaderMap(GMaxRHIFeatureLevel) 取启动时编好的 global shader map，:123-124 TShaderMapRef 按类型找到 FSimpleShaderVS / PS；:134-135 GetVertexShader / GetPixelShader（Shader.h:1080 / :1095）走到这里：:1073 第一次用到时才按字节码建 RHI shader（FShaderMapResource::GetShader → CreateRHIShaderOrCrash，看“材质”链路）。"
+        },
+        {
+          "id": "tp1-setpso",
+          "symbol": "SetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line": 676,
+          "lineText": "FGraphicsPipelineState* PipelineState = PipelineStateCache::GetAndOrCreateGraphicsPipelineState(RHICmdList, Initializer, ApplyFlags, PSOPrecacheResult);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "你传 3 个参数，匹配 PipelineStateCache.h:101 的重载（ApplyFlags = CheckApply，bApplyAdditionalState = true）。:676 查或建 PSO（看“PSO”链路），:684 交给命令列表。"
+        },
+        {
+          "id": "tp1-cmdsetpso",
+          "symbol": "FRHICommandList::SetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3686,
+          "lineText": "OnBoundShaderChanged(ShaderInput);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":3686 先告诉参数批处理器现在绑的是哪个 VS / PS（RHICommandList.cpp:173-184：先刷掉旧 shader 攒的参数，再记新 shader），:3693 录 FRHICommandSetGraphicsPipelineState。所以设参数必须在设 PSO 之后：你的 :136 在 :139 之前，顺序是对的。"
+        },
+        {
+          "id": "tp1-vsparams",
+          "symbol": "FSimpleShader::SetParameters",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.h",
+          "line": 27,
+          "lineText": "SetShaderValue(RHICmdList, ShaderRHI, m_nType, nType);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":139 对 VS 调，只设 m_nType。m_nType 在构造时（:17）按名字从编译结果的 ParameterMap 绑定，记下它在 shader 全局常量缓冲里的位置（BufferIndex / BaseIndex）。"
+        },
+        {
+          "id": "tp1-psparams",
+          "symbol": "FSimpleShaderPS::SetParameters",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.h",
+          "line": 74,
+          "lineText": "SetTextureParameter(",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":140 对 PS 调：:70 基类设 m_nType，:71 testColor（写死黄色），:74-81 InputTexture + 双线性 Clamp 采样器。InputTexture 就是 CreateTexture 建的那张 RHI 纹理。"
+        },
+        {
+          "id": "tp1-setshadervalue",
+          "symbol": "SetShaderValue",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/ShaderParameterUtils.h",
+          "line": 43,
+          "lineText": "RHICmdList.SetShaderParameter(",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":35-36 算出要写的字节数，:43 RHICmdList.SetShaderParameter(shader, BufferIndex, BaseIndex, 字节数, &值)。"
+        },
+        {
+          "id": "tp1-settexparam",
+          "symbol": "SetTextureParameter",
+          "file": "engine:Engine/Source/Runtime/RenderCore/Public/ShaderParameterUtils.h",
+          "line": 234,
+          "lineText": "SetTextureParameter(RHICmdList, Shader, TextureParameter, TextureRHI, ElementIndex);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "你调的是 :248 的 6 参数版本，转到 :223。:234 → :161 版本 → :174 RHICmdList.SetShaderTexture；:243 SetSamplerParameter → :205 RHICmdList.SetShaderSampler。"
+        },
+        {
+          "id": "tp1-cmdsetparam",
+          "symbol": "FRHICommandList::SetShaderParameter",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3337,
+          "lineText": "ParameterBatcher.SetShaderParameter(Shader, BufferIndex, BaseIndex, NumBytes, NewValue);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "r.RHICmdParamBatching 默认 1（RHICommandList.cpp:139），批处理开着：:3337 记进批处理器就返回，不产生命令。批处理关掉时才在 :3348 每个参数录一条命令。"
+        },
+        {
+          "id": "tp1-cmdsettex",
+          "symbol": "FRHICommandList::SetShaderTexture",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3366,
+          "lineText": "ParameterBatcher.SetShaderTexture(Shader, TextureIndex, Texture);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "同上：:3366 纹理记进批处理器；采样器走 SetShaderSampler（:3413），:3427 同样记进批处理器。"
+        },
+        {
+          "id": "tp1-batcher",
+          "symbol": "FRHIParameterBatcher::SetShaderParameter",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 546,
+          "lineText": "BatchedParameters.ParametersData.Append((const uint8*)NewValue, NumBytes);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "按 shader 阶段分开攒（GetBatchedShaderParameters(Shader)）。松散常量（m_nType、testColor）:546 追加字节，:547 记 (BufferIndex, BaseIndex, 偏移, 大小)；纹理 :552、采样器 :560 记进 ResourceParameters。这些数据还在批处理器里，没进命令列表。"
+        },
+        {
+          "id": "tp1-setstream",
+          "symbol": "FRHICommandList::SetStreamSource",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3583,
+          "lineText": "ALLOC_COMMAND(FRHICommandSetStreamSource)(StreamIndex, VertexBuffer, Offset);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":3583 录 FRHICommandSetStreamSource(0, 顶点缓冲, 0)。顶点缓冲是启动时 InitPreRHIResources 建好的 GSimpleVertexBuffer。"
+        },
+        {
+          "id": "tp1-drawidx",
+          "symbol": "FRHICommandList::DrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3567,
+          "lineText": "PreDraw();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "SimpleShader.cpp:144 调进来。:3567 PreDraw 先把批处理器里 VS、PS 各自攒的参数刷成 SetShaderParameters 命令（:3210 → RHICommandList.cpp:205）；Bypass 时 :3570 直接调 context；平常 :3573 ALLOC_COMMAND 录 FRHICommandDrawIndexedPrimitive（3 个顶点，1 个三角形，1 个实例）。到这里命令只在命令列表的内存里，RHI 线程和 GPU 都还没碰，接第二条链路。"
+        },
+        {
+          "id": "tp1-flushparams",
+          "symbol": "FRHICommandList::SetShaderParameters",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3302,
+          "lineText": "ALLOC_COMMAND(FRHICommandSetShaderParameters<FRHIGraphicsShader>)(",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "SetBatchedShaderParameters（:3313，:3317）转进来：:3302 录 FRHICommandSetShaderParameters，常量字节、参数表、资源表都用 AllocArray 拷进命令列表自己的内存。VS、PS 各一条，排在 SetStreamSource 之后、draw 命令之前。"
+        },
+        {
+          "id": "tp1-endrp",
+          "symbol": "FRHICommandList::EndRenderPass",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3929,
+          "lineText": "ALLOC_COMMAND(FRHICommandEndRenderPass)();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":3929 录 FRHICommandEndRenderPass。录完这一串，CaptureCommand 的 lambda 就返回了，命令仍留在立即命令列表里，等下一次 flush。"
+        },
+        {
+          "id": "tp1-savert",
+          "symbol": "FSimpleRenderer::SaveRenderTargetToFile",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 318,
+          "lineText": "rtResource->ReadPixels(outBMP, readPixelFlags);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "Draw :84 每次都调。:318 ReadPixels 会把上面录的命令一路推到 GPU 并等它做完（第二条链路的入口）；:322 压成 PNG，:323 写回 Source/data/Result.PNG，也就是构造函数 :13 读的同一个文件。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "tp1-gvb",
+          "to": "tp1-initglobal",
+          "siteLine": 50,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "TGlobalResource 的构造函数（RenderResource.h:514）调进来"
+        },
+        {
+          "from": "tp1-initglobal",
+          "to": "tp1-initresstatic",
+          "siteLine": 541,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-d3dinit",
+          "to": "tp1-prerhi",
+          "siteLine": 1746,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-prerhi",
+          "to": "tp1-vbinit",
+          "siteLine": 209,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数；三个全局资源都在这里被调"
+        },
+        {
+          "from": "tp1-prerhi",
+          "to": "tp1-ibinit",
+          "siteLine": 209,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-prerhi",
+          "to": "tp1-vdinit",
+          "siteLine": 209,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-vbinit",
+          "to": "tp1-createbuf",
+          "siteLine": 46,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 RHICreateVertexBuffer（RHICommandList.h:5416 → :5403，:5406）"
+        },
+        {
+          "from": "tp1-ibinit",
+          "to": "tp1-createbuf",
+          "siteLine": 89,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "经 RHICreateIndexBuffer（:5379 → :5366，:5369）"
+        },
+        {
+          "from": "tp1-createbuf",
+          "to": "tp1-d3dcreatebuf",
+          "siteLine": 799,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FD3D12DynamicRHI::RHICreateBuffer（D3D12Buffer.cpp:505，:520）"
+        },
+        {
+          "from": "tp1-d3dcreatebuf",
+          "to": "tp1-uploadbuf",
+          "siteLine": 555,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-tabclick",
+          "to": "tp1-spawntab",
+          "siteLine": 106,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "Tab 管理器调 :43 注册的 FOnSpawnTab 委托；中间没读"
+        },
+        {
+          "from": "tp1-spawntab",
+          "to": "tp1-sevconstruct",
+          "siteLine": 97,
+          "kind": "call",
+          "evidence": "none",
+          "tree": true,
+          "note": "SNew 展开后调 Construct；SNew 的模板展开没逐层读"
+        },
+        {
+          "from": "tp1-sevconstruct",
+          "to": "tp1-makeclient",
+          "siteLine": 67,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数"
+        },
+        {
+          "from": "tp1-makeclient",
+          "to": "tp1-ctor",
+          "siteLine": 71,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-ctor",
+          "to": "tp1-edvcctor",
+          "siteLine": 10,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "基类构造先执行"
+        },
+        {
+          "from": "tp1-ctor",
+          "to": "tp1-loadimg",
+          "siteLine": 13,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-loadimg",
+          "to": "tp1-createtransient",
+          "siteLine": 264,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-loadimg",
+          "to": "tp1-updateres",
+          "siteLine": 271,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-updateres",
+          "to": "tp1-t2dcreateres",
+          "siteLine": 264,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数，进 UTexture2D 的覆写"
+        },
+        {
+          "from": "tp1-t2dcreateres",
+          "to": "tp1-t2dresctor",
+          "siteLine": 1000,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-updateres",
+          "to": "tp1-begininit",
+          "siteLine": 346,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-begininit",
+          "to": "tp1-initresrt",
+          "siteLine": 374,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "ENQUEUE，渲染线程上 :377 调用"
+        },
+        {
+          "from": "tp1-initresrt",
+          "to": "tp1-t2dinitrhi",
+          "siteLine": 259,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数"
+        },
+        {
+          "from": "tp1-t2dinitrhi",
+          "to": "tp1-streaminit",
+          "siteLine": 100,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-streaminit",
+          "to": "tp1-createtex",
+          "siteLine": 186,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数"
+        },
+        {
+          "from": "tp1-ctor",
+          "to": "tp1-rtinit",
+          "siteLine": 16,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-updvp",
+          "to": "tp1-vpdraw",
+          "siteLine": 2394,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-vpdraw",
+          "to": "tp1-rtvdraw",
+          "siteLine": 1850,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "虚函数，进你的覆写"
+        },
+        {
+          "from": "tp1-rtvdraw",
+          "to": "tp1-render",
+          "siteLine": 69,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-render",
+          "to": "tp1-capture",
+          "siteLine": 185,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "ENQUEUE → TaskGraph → 渲染线程（看“渲染命令”链路）"
+        },
+        {
+          "from": "tp1-capture",
+          "to": "tp1-drawrt",
+          "siteLine": 189,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-beginrp",
+          "siteLine": 115,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-setvp",
+          "siteLine": 119,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-rhishader",
+          "siteLine": 134,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 TShaderRefBase::GetVertexShader（Shader.h:1080）；PS 在 :135"
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-setpso",
+          "siteLine": 136,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-setpso",
+          "to": "tp1-cmdsetpso",
+          "siteLine": 684,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-vsparams",
+          "siteLine": 139,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-psparams",
+          "siteLine": 140,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-vsparams",
+          "to": "tp1-setshadervalue",
+          "siteLine": 27,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-psparams",
+          "to": "tp1-vsparams",
+          "siteLine": 70,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "PS 先调基类设 m_nType"
+        },
+        {
+          "from": "tp1-psparams",
+          "to": "tp1-setshadervalue",
+          "siteLine": 71,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "testColor"
+        },
+        {
+          "from": "tp1-psparams",
+          "to": "tp1-settexparam",
+          "siteLine": 74,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "6 参数版本 :248 → :223"
+        },
+        {
+          "from": "tp1-setshadervalue",
+          "to": "tp1-cmdsetparam",
+          "siteLine": 43,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-settexparam",
+          "to": "tp1-cmdsettex",
+          "siteLine": 234,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 :161 版本的 :174"
+        },
+        {
+          "from": "tp1-cmdsetparam",
+          "to": "tp1-batcher",
+          "siteLine": 3337,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-cmdsettex",
+          "to": "tp1-batcher",
+          "siteLine": 3366,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false,
+          "note": "FRHIParameterBatcher::SetShaderTexture（RHICommandList.h:550）"
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-setstream",
+          "siteLine": 142,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-drawidx",
+          "siteLine": 144,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-drawidx",
+          "to": "tp1-flushparams",
+          "siteLine": 3567,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "PreDraw → FRHIParameterBatcher::PreDraw（RHICommandList.cpp:205）→ SetBatchedShaderParameters（:3317）"
+        },
+        {
+          "from": "tp1-drawrt",
+          "to": "tp1-endrp",
+          "siteLine": 154,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp1-rtvdraw",
+          "to": "tp1-savert",
+          "siteLine": 84,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        }
+      ]
+    },
+    {
+      "id": "tpviewport-draw-rhi",
+      "title": "TPViewport：Draw 命令 → RHI 线程 → D3D12 提交与等待",
+      "rootIds": [
+        "tp2-drawidx",
+        "tp2-savert",
+        "tp2-uploadcopy"
+      ],
+      "nodes": [
+        {
+          "id": "tp2-drawidx",
+          "symbol": "FRHICommandList::DrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 3573,
+          "lineText": "ALLOC_COMMAND(FRHICommandDrawIndexedPrimitive)(IndexBuffer, BaseVertexIndex, FirstInstance, NumVertices, StartIndex, NumPrimitives, NumInstances);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "起点：第一条链路录到这里。CaptureCommand 执行完后，立即命令列表里依次排着 BeginRenderPass → SetViewport → SetGraphicsPipelineState → SetStreamSource → SetShaderParameters(VS) → SetShaderParameters(PS) → DrawIndexedPrimitive → EndRenderPass。录下来不等于执行：要等有人 flush 立即命令列表，才会交给 RHI 线程。"
+        },
+        {
+          "id": "tp2-savert",
+          "symbol": "FSimpleRenderer::SaveRenderTargetToFile",
+          "file": "project:Plugins/TPViewport/Source/TPViewport/SimpleShader/SimpleShader.cpp",
+          "line": 318,
+          "lineText": "rtResource->ReadPixels(outBMP, readPixelFlags);",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": "谁来 flush？就在同一次 Draw 里：RenderTestViewportClient.cpp:69 Render ENQUEUE 了 CaptureCommand，:84 紧接着调这里，:318 ReadPixels。"
+        },
+        {
+          "id": "tp2-readpixels",
+          "symbol": "FRenderTarget::ReadPixels",
+          "file": "engine:Engine/Source/Runtime/Engine/Private/UnrealClient.cpp",
+          "line": 85,
+          "lineText": "ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(",
+          "threads": [
+            "GameThread"
+          ],
+          "threadSource": "source",
+          "note": ":85 ENQUEUE ReadSurfaceCommand，排在 CaptureCommand 后面（渲染命令按顺序执行）；:95 FlushRenderingCommands 让游戏线程阻塞，直到渲染线程执行完它（fence 等待，看“渲染命令”链路的 ReadPixels 一支）。"
+        },
+        {
+          "id": "tp2-readcmd",
+          "symbol": "FRHICommandListImmediate::ReadSurfaceData",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 4769,
+          "lineText": "ImmediateFlush(EImmediateFlushType::FlushRHIThread);",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "渲染线程上，ReadSurfaceCommand 的 lambda（UnrealClient.cpp:88）调进来。:4769 FlushRHIThread：把立即命令列表里已录的命令（包括你的 draw）派给 RHI 线程，并等 RHI 线程执行完；:4770 再 GDynamicRHI->RHIReadSurfaceData 读回。"
+        },
+        {
+          "id": "tp2-immflush",
+          "symbol": "FRHICommandListImmediate::ImmediateFlush",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.inl",
+          "line": 84,
+          "lineText": "ExecuteAndReset();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "FlushRHIThread 级别做三件事：:84 ExecuteAndReset 派发；:85 给立即命令列表重新装 context；:91 WaitForRHIThreadTasks，渲染线程阻塞到 RHI 线程把任务做完。"
+        },
+        {
+          "id": "tp2-execreset",
+          "symbol": "FRHICommandListImmediate::ExecuteAndReset",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line": 880,
+          "lineText": "RHIThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady(",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":828 再刷一次批处理参数；:836 在命令链表尾巴上再追加一个 lambda（RHI 线程执行到它时 :843 RHIFinalizeContext、:853 RHISubmitCommandLists）；:880 把整个命令列表 move 进任务，派到 RHI 线程，:874-876 接在上一个 RHI 任务后面保证顺序。没有 RHI 线程（-norhithread）时 :918 在渲染线程上当场 Execute。"
+        },
+        {
+          "id": "tp2-cmdexec",
+          "symbol": "FRHICommandListBase::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line": 592,
+          "lineText": "Cmd->ExecuteAndDestruct(*this, DebugContext);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "RHI 线程任务里 :897 调进来。沿链表逐条执行；:592 是平常走的分支（:580 是开着 stat 命名事件时的同一调用）。"
+        },
+        {
+          "id": "tp2-execdestruct",
+          "symbol": "FRHICommand::ExecuteAndDestruct",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandList.h",
+          "line": 1105,
+          "lineText": "ThisCmd->Execute(CmdList);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":1105 Execute，执行完马上析构。每个命令的 Execute 都是 INTERNAL_DECORATOR(RHIxxx)：调当前 context（FD3D12CommandContext）的同名函数。下面按命令顺序展开。"
+        },
+        {
+          "id": "tp2-d3drp",
+          "symbol": "FD3D12CommandContext::RHIBeginRenderPass",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12CommandContext.h",
+          "line": 610,
+          "lineText": "SetRenderTargetsAndClear(RTInfo);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "D3D12 RHI 没用 D3D12 自己的 render pass API：:609 把 pass 信息转成旧式 RT 信息，:610 SetRenderTargetsAndClear（D3D12Commands.cpp:1352）→ SetRenderTargets，:1312 StateCache.SetRenderTargets 只记下 RTV；DontLoad_Store 不清屏，:1367 的清屏分支不进。真正的 OMSetRenderTargets 等 draw 时 ApplyState。"
+        },
+        {
+          "id": "tp2-d3dvp",
+          "symbol": "FD3D12CommandContext::RHISetViewport",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 770,
+          "lineText": "StateCache.SetViewport(Viewport);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":770 记进 StateCache，:771 顺便设同样大小的裁剪矩形。"
+        },
+        {
+          "id": "tp2-d3dsetpso",
+          "symbol": "FD3D12CommandContext::RHISetGraphicsPipelineState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 844,
+          "lineText": "StateCache.SetGraphicsPipelineState(GraphicsPipelineState);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "换 PSO 时 :826-829 清掉各阶段的 StageConstantBuffers；:844 交给 StateCache：只记下 PSO、根签名并标脏（D3D12StateCache.cpp:1292-1316），写进 D3D12 命令列表要等 draw 时的 ApplyState。"
+        },
+        {
+          "id": "tp2-d3dstream",
+          "symbol": "FD3D12CommandContext::RHISetStreamSource",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 136,
+          "lineText": "StateCache.SetStreamSource(VertexBuffer ? &VertexBuffer->ResourceLocation : nullptr, StreamIndex, Offset);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":136 记下顶点缓冲的 ResourceLocation，draw 时 ApplyState 再 IASetVertexBuffers。"
+        },
+        {
+          "id": "tp2-spctx",
+          "symbol": "SetShaderParametersOnContext",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1051,
+          "lineText": "ConstantBuffer.UpdateConstant(&InParametersData[Parameter.ByteOffset], Parameter.BaseIndex, Parameter.ByteSize);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "VS、PS 各一次。:1044 取该阶段的 StageConstantBuffers；:1051 m_nType / testColor 按 BaseIndex 写进影子缓冲（CPU 内存，还不是 GPU 能读的 CB）；:1121 纹理 → Binder.SetTexture；:1129 采样器 → Binder.SetSampler（:1031 StateCache.SetSamplerState）。"
+        },
+        {
+          "id": "tp2-bindtex",
+          "symbol": "FD3D12ResourceBinder::SetTexture",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1026,
+          "lineText": "Context.StateCache.SetShaderResourceView(Frequency, GetShaderResourceViewFromTexture(TextureRHI, GpuIndex), Index);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "CreateTexture 和这次 draw 在这里接上：GetShaderResourceViewFromTexture（:82-86）取 Texture->GetShaderResourceView()，就是“Texture2D 创建与上传”链路里 CreateViews :1667 建好的默认 SRV。这里不建新 view，只把这个 SRV 放进 StateCache 的 t 槽位。"
+        },
+        {
+          "id": "tp2-scsrv",
+          "symbol": "FD3D12StateCache::SetShaderResourceView",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 1414,
+          "lineText": "FD3D12ShaderResourceViewCache::DirtySlot(Cache.DirtySlotMask[ShaderFrequency], ResourceIndex);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "只更新缓存：:1388 和当前槽位不同才处理，:1413 记下 SRV，:1414 标脏。描述符拷贝和根参数设置都留到 draw 时的 ApplyResources。"
+        },
+        {
+          "id": "tp2-drawexec",
+          "symbol": "FRHICommandDrawIndexedPrimitive::Execute",
+          "file": "engine:Engine/Source/Runtime/RHI/Public/RHICommandListCommandExecutes.inl",
+          "line": 206,
+          "lineText": "INTERNAL_DECORATOR(RHIDrawIndexedPrimitive)(IndexBuffer, BaseVertexIndex, FirstInstance, NumVertices, StartIndex, NumPrimitives, NumInstances);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":206 调 FD3D12CommandContext::RHIDrawIndexedPrimitive。"
+        },
+        {
+          "id": "tp2-d3ddraw",
+          "symbol": "FD3D12CommandContext::RHIDrawIndexedPrimitive",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1681,
+          "lineText": "GraphicsCommandList()->DrawIndexedInstanced(IndexCount, NumInstances, StartIndex, BaseVertexIndex, FirstInstance);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "前面几条命令都只改了 StateCache，这里一次写进 D3D12 命令列表：:1664 CommitGraphicsResourceTables（uniform buffer 引用的资源，你没用 uniform buffer），:1665 CommitNonComputeShaderConstants，:1678 SetIndexBuffer（16 位索引），:1679 ApplyState，:1681 DrawIndexedInstanced(3, 1, 0, 0, 0)。这是“录进 D3D12 命令列表”，GPU 还没执行。"
+        },
+        {
+          "id": "tp2-commitcb",
+          "symbol": "FD3D12CommandContext::CommitNonComputeShaderConstants",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Commands.cpp",
+          "line": 1457,
+          "lineText": "StateCache.SetConstantBuffer(ShaderFrequency, StageConstantBuffers[Index], bDiscardSharedGraphicsConstants);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "VS、PS 各自的影子缓冲：:1457 StateCache.SetConstantBuffer → FD3D12ConstantBuffer::Version（D3D12ConstantBuffer.cpp:54 从上传内存分一块新的，:57 memcpy 过去），记成 b0 的 GPU 地址。m_nType、testColor 就这样变成 GPU 能读的常量缓冲。"
+        },
+        {
+          "id": "tp2-applystate",
+          "symbol": "FD3D12StateCache::ApplyState",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12StateCache.cpp",
+          "line": 426,
+          "lineText": "InternalSetPipelineState(PSOCommonData->PipelineState);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":423 根签名，:426 PSO（:386 SetPipelineState）；:485 顶点缓冲（DescriptorCache.cpp:141 IASetVertexBuffers）；:520 RT（DescriptorCache.cpp:246 把 RT 转成 RENDER_TARGET 状态，:268 OMSetRenderTargets）；:553 采样器，:558 SRV，:565 CBV；:568 FlushResourceBarriers 把攒下的状态转换一次写进命令列表。"
+        },
+        {
+          "id": "tp2-setsamplers",
+          "symbol": "FD3D12DescriptorCache::SetSamplers",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12DescriptorCache.cpp",
+          "line": 367,
+          "lineText": "Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RDTIndex, BindDescriptor);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":345 CopyDescriptors 到 GPU 可见的采样器堆，:367 设根描述符表，对应 .usf 里的 SamplerState InputTextureSampler。"
+        },
+        {
+          "id": "tp2-setsrvs",
+          "symbol": "FD3D12DescriptorCache::SetSRVs",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12DescriptorCache.cpp",
+          "line": 452,
+          "lineText": "Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RDTIndex, BindDescriptor);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "纹理到 shader 的最后一步：:421 取 SRV 的离线描述符（CreateTexture 时写进离线堆的那个），:425 TransitionResource 把纹理转到 shader 可读状态（上传时 UpdateTexture 转过 COPY_DEST），:437 CopyDescriptors 拷到 GPU 可见描述符堆的一段，:452 SetGraphicsRootDescriptorTable 把这段的起点设到根参数，对应 .usf 里的 Texture2D InputTexture。"
+        },
+        {
+          "id": "tp2-rootcbv",
+          "symbol": "FD3D12DescriptorCache::SetRootConstantBuffers",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12DescriptorCache.cpp",
+          "line": 594,
+          "lineText": "Context.GraphicsCommandList()->SetGraphicsRootConstantBufferView(BaseIndex + SlotIndex, CurrentGPUVirtualAddress);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": ":594 SetGraphicsRootConstantBufferView(根参数, GPU 地址)：m_nType / testColor 所在的全局常量缓冲直接当根描述符设上去，不占描述符堆。"
+        },
+        {
+          "id": "tp2-finalize",
+          "symbol": "FD3D12DynamicRHI::RHIFinalizeContext",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Submission.cpp",
+          "line": 163,
+          "lineText": "CmdContext->Finalize(Result);",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "命令链表的最后一条是 ExecuteAndReset :836 追加的 lambda，RHI 线程执行到它时 :843 调进来。:163 Finalize：关闭 D3D12 命令列表，把它连同要释放的分配器打包成 payload 交出来。"
+        },
+        {
+          "id": "tp2-closecl",
+          "symbol": "FD3D12ContextCommon::CloseCommandList",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12CommandContext.cpp",
+          "line": 399,
+          "lineText": "CommandList->Close();",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "Finalize（:415）在命令列表还开着时 :419 调进来。:397 先 FlushResourceBarriers，:399 Close（ID3D12GraphicsCommandList::Close，D3D12CommandList.cpp:272）。命令列表在打开时就进了 payload 的 CommandListsToExecute（:373）；Finalize 最后 :443 把命令分配器挂到 payload，:453 把 payload 交出去。"
+        },
+        {
+          "id": "tp2-submitcl",
+          "symbol": "FD3D12DynamicRHI::RHISubmitCommandLists",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Submission.cpp",
+          "line": 201,
+          "lineText": "SubmitCommands(MakeArrayView(reinterpret_cast<FD3D12FinalizedCommands**>(CommandLists.GetData()), CommandLists.Num()));",
+          "threads": [
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "lambda 里 :853 调进来。:201 SubmitCommands（:204）：几个 payload 能合并就合并，否则 :290 逐个 SubmitPayloads。"
+        },
+        {
+          "id": "tp2-submitpayloads",
+          "symbol": "FD3D12DynamicRHI::SubmitPayloads",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Submission.cpp",
+          "line": 305,
+          "lineText": "SubmissionThread->Kick();",
+          "threads": [
+            "RHIThread",
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":300 payload 进对应队列的 PendingSubmission；有提交线程（rhi.UseSubmissionThread 默认 1，单 GPU 时启用，:118-121；FD3D12DynamicRHI::Init → InitializeSubmissionPipe 在 :129 建）就 :305 唤醒它，RHI 线程到这里就返回；没有提交线程时 :315 在当前线程直接处理。从 Finalize 那支进来在 RHI 线程；BlockUntilIdle 那支在渲染线程。"
+        },
+        {
+          "id": "tp2-procsubmit",
+          "symbol": "FD3D12DynamicRHI::ProcessSubmissionQueue",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Submission.cpp",
+          "line": 581,
+          "lineText": "CurrentQueue.ExecutePayload();",
+          "threads": [
+            "RHISubmissionThread"
+          ],
+          "threadSource": "source",
+          "note": "在 RHISubmissionThread 上：D3D12 RHI 自己起的线程，不是 RHI 线程。按顺序取 payload，:578 先处理要等的 fence，:581 ExecutePayload。"
+        },
+        {
+          "id": "tp2-execpayload",
+          "symbol": "FD3D12Queue::ExecutePayload",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Submission.cpp",
+          "line": 806,
+          "lineText": "D3DCommandQueue->ExecuteCommandLists(",
+          "threads": [
+            "RHISubmissionThread"
+          ],
+          "threadSource": "source",
+          "note": "真正交给 GPU：:806 ID3D12CommandQueue::ExecuteCommandLists；:832 SignalFence 往队列里放一个 fence 信号，:833 记成这个 payload 的完成值。返回时只是“已提交”，GPU 可能还没开始执行。"
+        },
+        {
+          "id": "tp2-readsurf",
+          "symbol": "FD3D12DynamicRHI::RHIReadSurfaceData",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12RenderTarget.cpp",
+          "line": 1219,
+          "lineText": "Device->BlockUntilIdle();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": "回到渲染线程（RHI 线程已被 ReadSurfaceData :4769 排空，你的 draw 已经提交）。:1219 BlockUntilIdle 等 GPU 把之前提交的全部做完，你的三角形画完是在这里确认的；:1231 ReadSurfaceDataNoMSAARaw → GetStagingTexture（:641）把 RT CopyTextureRegion 到 readback 堆（:731），:743 FlushCommands(WaitForCompletion) 再提交并等一次，然后 Map 读回 CPU。"
+        },
+        {
+          "id": "tp2-blockidle",
+          "symbol": "FD3D12Device::BlockUntilIdle",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Device.cpp",
+          "line": 524,
+          "lineText": "SyncPoint->Wait();",
+          "threads": [
+            "RenderThread"
+          ],
+          "threadSource": "source",
+          "note": ":509-516 给每种队列建一个只带 sync point 的空 payload，:519 SubmitPayloads（排在你的 payload 后面），:524 Wait 阻塞当前线程，直到 GPU 执行到那个 fence。"
+        },
+        {
+          "id": "tp2-uploadcopy",
+          "symbol": "FD3D12Texture::UpdateTexture",
+          "file": "engine:Engine/Source/Runtime/D3D12RHI/Private/D3D12Texture.cpp",
+          "line": 1839,
+          "lineText": "DefaultContext.GraphicsCommandList()->CopyTextureRegion(",
+          "threads": [
+            "RenderThread",
+            "RHIThread"
+          ],
+          "threadSource": "source",
+          "note": "另见：输入纹理的上传拷贝（“Texture2D 创建与上传”链路的最后一步）也录在默认 context 的 D3D12 命令列表里，走同一条 Finalize → Submit → ExecuteCommandLists，在更早的某次 flush 里提交。:1833 先转到 COPY_DEST。同一个直接队列按提交顺序执行，所以 draw 采样时拷贝已经完成（顺序关系是推断，没在运行时确认）。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "tp2-drawidx",
+          "to": "tp2-drawexec",
+          "siteLine": 3573,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": false,
+          "note": "录下的命令，flush 后在 RHI 线程上执行"
+        },
+        {
+          "from": "tp2-savert",
+          "to": "tp2-readpixels",
+          "siteLine": 318,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "FTextureRenderTargetResource 继承 FRenderTarget；进 ReadPixels(TArray<FColor>&, …)（UnrealClient.cpp:60）"
+        },
+        {
+          "from": "tp2-readpixels",
+          "to": "tp2-readcmd",
+          "siteLine": 85,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "ENQUEUE，渲染线程上 lambda :88 调用"
+        },
+        {
+          "from": "tp2-readcmd",
+          "to": "tp2-immflush",
+          "siteLine": 4769,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-immflush",
+          "to": "tp2-execreset",
+          "siteLine": 84,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-execreset",
+          "to": "tp2-cmdexec",
+          "siteLine": 880,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "RHI 线程任务里 :897 调用"
+        },
+        {
+          "from": "tp2-cmdexec",
+          "to": "tp2-execdestruct",
+          "siteLine": 592,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-d3drp",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRHICommandBeginRenderPass::Execute（RHICommandListCommandExecutes.inl:239，:242）"
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-d3dvp",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRHICommandSetViewport::Execute（inl:221，:224）"
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-d3dsetpso",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRHICommandSetGraphicsPipelineState::Execute（inl:275，:278）"
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-d3dstream",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRHICommandSetStreamSource::Execute（inl:215，:218）"
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-spctx",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FRHICommandSetShaderParameters::Execute（inl:116）→ FD3D12CommandContext::RHISetShaderParameters（D3D12Commands.cpp:1148）"
+        },
+        {
+          "from": "tp2-execdestruct",
+          "to": "tp2-drawexec",
+          "siteLine": 1105,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-spctx",
+          "to": "tp2-bindtex",
+          "siteLine": 1121,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-bindtex",
+          "to": "tp2-scsrv",
+          "siteLine": 1026,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-drawexec",
+          "to": "tp2-d3ddraw",
+          "siteLine": 206,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-d3ddraw",
+          "to": "tp2-commitcb",
+          "siteLine": 1665,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-d3ddraw",
+          "to": "tp2-applystate",
+          "siteLine": 1679,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-applystate",
+          "to": "tp2-setsamplers",
+          "siteLine": 553,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 ApplySamplers（:768，:906）"
+        },
+        {
+          "from": "tp2-applystate",
+          "to": "tp2-setsrvs",
+          "siteLine": 558,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 ApplyResources（:576，:696）"
+        },
+        {
+          "from": "tp2-applystate",
+          "to": "tp2-rootcbv",
+          "siteLine": 565,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 ApplyConstants（:732，:760）"
+        },
+        {
+          "from": "tp2-execreset",
+          "to": "tp2-finalize",
+          "siteLine": 843,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": ":836 追加的 lambda，RHI 线程执行到它时调用"
+        },
+        {
+          "from": "tp2-finalize",
+          "to": "tp2-closecl",
+          "siteLine": 163,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 FD3D12ContextCommon::Finalize（D3D12CommandContext.cpp:415，:419）"
+        },
+        {
+          "from": "tp2-execreset",
+          "to": "tp2-submitcl",
+          "siteLine": 853,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "同一个 lambda"
+        },
+        {
+          "from": "tp2-submitcl",
+          "to": "tp2-submitpayloads",
+          "siteLine": 201,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true,
+          "note": "经 SubmitCommands（:204，:290）"
+        },
+        {
+          "from": "tp2-submitpayloads",
+          "to": "tp2-procsubmit",
+          "siteLine": 305,
+          "kind": "queue",
+          "evidence": "source",
+          "tree": true,
+          "note": "线程函数是 :129 传进去的 ProcessSubmissionQueue；FD3D12Thread 的等待 / 唤醒循环没细读"
+        },
+        {
+          "from": "tp2-procsubmit",
+          "to": "tp2-execpayload",
+          "siteLine": 581,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-readcmd",
+          "to": "tp2-readsurf",
+          "siteLine": 4770,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-readsurf",
+          "to": "tp2-blockidle",
+          "siteLine": 1219,
+          "kind": "call",
+          "evidence": "source",
+          "tree": true
+        },
+        {
+          "from": "tp2-blockidle",
+          "to": "tp2-submitpayloads",
+          "siteLine": 519,
+          "kind": "call",
+          "evidence": "source",
+          "tree": false
+        },
+        {
+          "from": "tp2-uploadcopy",
+          "to": "tp2-setsrvs",
+          "siteLine": 1833,
+          "kind": "call",
+          "evidence": "none",
+          "tree": false,
+          "note": "另见，不是调用：上传时这里转成 COPY_DEST 并录拷贝；draw 时 SetSRVs :425 再转成可读"
+        }
+      ]
+    }
+  ],
+  "inbox": []
+}
