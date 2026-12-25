@@ -8,18 +8,11 @@ class AActor;
 class FAdvancedPreviewScene;
 class FNvidiaHBAOPlusAssetEditorToolkit;
 
-class SNvidiaHBAOPlusEditorViewport final
-	: public SAssetEditorViewport
-	, public ICommonEditorViewportToolbarInfoProvider
-	, public FGCObject
+class SNvidiaHBAOPlusEditorViewport final : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider, public FGCObject
 {
 public:
-	SLATE_BEGIN_ARGS(SNvidiaHBAOPlusEditorViewport)
-	{
-	}
-		SLATE_ARGUMENT(
-			TWeakPtr<FNvidiaHBAOPlusAssetEditorToolkit>,
-			HBAOPlusEditorToolkit)
+	SLATE_BEGIN_ARGS(SNvidiaHBAOPlusEditorViewport) {}
+		SLATE_ARGUMENT(TWeakPtr<FNvidiaHBAOPlusAssetEditorToolkit>, HBAOPlusEditorToolkit)
 	SLATE_END_ARGS()
 
 	SNvidiaHBAOPlusEditorViewport();
@@ -35,18 +28,14 @@ public:
 	virtual FString GetReferencerName() const override;
 
 protected:
-	virtual TSharedRef<FEditorViewportClient>
-		MakeEditorViewportClient() override;
+	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	// 5.2 基类钩子叫 MakeViewportToolbar（BuildViewportToolbar 是新版名字）。
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
-	virtual void PopulateViewportOverlays(
-		TSharedRef<SOverlay> Overlay) override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 private:
 	void BuildPreviewScene();
-	AActor* SpawnPreviewMesh(
-		const TCHAR* MeshPath,
-		const FTransform& Transform);
+	AActor* SpawnPreviewMesh(const TCHAR* MeshPath, const FTransform& Transform);
 
 	TSharedPtr<FAdvancedPreviewScene> PreviewScene;
 	TSharedPtr<FEditorViewportClient> EditorViewportClient;
@@ -54,13 +43,10 @@ private:
 	TArray<TObjectPtr<AActor>> PreviewActors;
 };
 
-class FNvidiaHBAOPlusEditorViewportClient final
-	: public FEditorViewportClient
+class FNvidiaHBAOPlusEditorViewportClient final : public FEditorViewportClient
 {
 public:
-	FNvidiaHBAOPlusEditorViewportClient(
-		FPreviewScene* InPreviewScene,
-		const TWeakPtr<SEditorViewport>& InViewportWidget);
+	FNvidiaHBAOPlusEditorViewportClient(FPreviewScene* InPreviewScene, const TWeakPtr<SEditorViewport>& InViewportWidget);
 
 	virtual void Tick(float DeltaSeconds) override;
 };

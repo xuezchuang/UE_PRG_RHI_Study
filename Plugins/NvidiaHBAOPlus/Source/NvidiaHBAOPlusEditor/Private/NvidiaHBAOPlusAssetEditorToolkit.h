@@ -8,18 +8,12 @@ class IDetailsView;
 class IToolkitHost;
 class UNvidiaHBAOPlusAsset;
 
-class FNvidiaHBAOPlusAssetEditorToolkit final
-	: public FAssetEditorToolkit
-	, public FNotifyHook
-	, public FGCObject
+class FNvidiaHBAOPlusAssetEditorToolkit final : public FAssetEditorToolkit, public FNotifyHook, public FGCObject
 {
 public:
 	virtual ~FNvidiaHBAOPlusAssetEditorToolkit() override;
 
-	void InitHBAOPlusEditor(
-		EToolkitMode::Type Mode,
-		const TSharedPtr<IToolkitHost>& InitToolkitHost,
-		UNvidiaHBAOPlusAsset* AssetToEdit);
+	void InitHBAOPlusEditor(EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UNvidiaHBAOPlusAsset* AssetToEdit);
 
 	UNvidiaHBAOPlusAsset* GetEditedAsset() const
 	{
@@ -38,19 +32,15 @@ private:
 	static const FName ViewportTabId;
 	static const FName DetailsTabId;
 
-	virtual void RegisterTabSpawners(
-		const TSharedRef<FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(
-		const TSharedRef<FTabManager>& InTabManager) override;
+	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
+	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
 
 	TSharedRef<SDockTab> SpawnViewportTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& Args);
 
 	void BindCommands();
 	void ExtendToolbar();
-	void FillToolbar(
-		FToolBarBuilder& ToolbarBuilder,
-		const TSharedRef<FUICommandList> CommandList);
+	void FillToolbar(FToolBarBuilder& ToolbarBuilder, const TSharedRef<FUICommandList> CommandList);
 	void ToggleEnabled();
 	void ToggleVisualizeAO();
 	void ResetContext();

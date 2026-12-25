@@ -13,26 +13,14 @@ UNvidiaHBAOPlusAssetFactory::UNvidiaHBAOPlusAssetFactory()
 	SupportedClass = UNvidiaHBAOPlusAsset::StaticClass();
 }
 
-UObject* UNvidiaHBAOPlusAssetFactory::FactoryCreateNew(
-	UClass* Class,
-	UObject* InParent,
-	FName Name,
-	EObjectFlags Flags,
-	UObject* Context,
-	FFeedbackContext* Warn)
+UObject* UNvidiaHBAOPlusAssetFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	return NewObject<UNvidiaHBAOPlusAsset>(
-		InParent,
-		Class,
-		Name,
-		Flags | RF_Transactional);
+	return NewObject<UNvidiaHBAOPlusAsset>(InParent, Class, Name, Flags | RF_Transactional);
 }
 
 FText UNvidiaHBAOPlusAssetFactory::GetToolTip() const
 {
-	return LOCTEXT(
-		"HBAOPlusAssetTooltip",
-		"Creates an NVIDIA HBAO+ render-settings asset");
+	return LOCTEXT("HBAOPlusAssetTooltip", "Creates an NVIDIA HBAO+ render-settings asset");
 }
 
 #undef LOCTEXT_NAMESPACE

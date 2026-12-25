@@ -10,8 +10,7 @@ class NVIDIAHBAOPLUS_API INvidiaHBAOPlusModule : public IModuleInterface
 public:
 	static INvidiaHBAOPlusModule& Get()
 	{
-		return FModuleManager::LoadModuleChecked<INvidiaHBAOPlusModule>(
-			TEXT("NvidiaHBAOPlus"));
+		return FModuleManager::LoadModuleChecked<INvidiaHBAOPlusModule>(TEXT("NvidiaHBAOPlus"));
 	}
 
 	static bool IsAvailable()

@@ -261,6 +261,17 @@ bool FSimpleRenderer::LoadImageToTexture2D(const FString& ImagePath, UTexture2D*
 		Width = (float)ImageWrapperptr->GetWidth();
 		Height = (float)ImageWrapperptr->GetHeight();
 
+#if WITH_EDITOR
+		InTexture = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		if (InTexture)
+		{
+			InTexture->Source.Init((int32)Width, (int32)Height, /*NumSlices=*/1, /*NumMips=*/1, TSF_BGRA8, OutRawData.GetData());
+			InTexture->CompressionSettings = TC_Default;
+			InTexture->SRGB = true;
+			InTexture->UpdateResource();
+			return true;
+		}
+#else
 		InTexture = UTexture2D::CreateTransient((int32)Width, (int32)Height, PF_B8G8R8A8);
 		if (InTexture)
 		{
@@ -271,6 +282,7 @@ bool FSimpleRenderer::LoadImageToTexture2D(const FString& ImagePath, UTexture2D*
 			InTexture->UpdateResource();
 			return true;
 		}
+#endif
 	}
 	return false;
 }

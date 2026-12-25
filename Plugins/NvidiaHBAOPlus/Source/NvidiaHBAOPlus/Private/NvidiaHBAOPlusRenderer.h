@@ -20,8 +20,7 @@ struct FNvidiaHBAOPlusRenderSettings
 	int32 BlurRadius = 4;
 	float BlurSharpness = 16.0f;
 
-	static FNvidiaHBAOPlusRenderSettings FromAsset(
-		const UNvidiaHBAOPlusAsset& Asset);
+	static FNvidiaHBAOPlusRenderSettings FromAsset(const UNvidiaHBAOPlusAsset& Asset);
 };
 
 class FNvidiaHBAOPlusRenderer final

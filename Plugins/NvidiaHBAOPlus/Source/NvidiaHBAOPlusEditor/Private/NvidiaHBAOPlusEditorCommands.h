@@ -3,8 +3,7 @@
 #include "CoreMinimal.h"
 #include "Framework/Commands/Commands.h"
 
-class FNvidiaHBAOPlusEditorCommands final
-	: public TCommands<FNvidiaHBAOPlusEditorCommands>
+class FNvidiaHBAOPlusEditorCommands final : public TCommands<FNvidiaHBAOPlusEditorCommands>
 {
 public:
 	FNvidiaHBAOPlusEditorCommands();

@@ -2,9 +2,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NvidiaHBAOPlusAsset)
 
-UNvidiaHBAOPlusAsset::UNvidiaHBAOPlusAsset()
-{
-}
+UNvidiaHBAOPlusAsset::UNvidiaHBAOPlusAsset() {}
 
 #if WITH_EDITOR
 void UNvidiaHBAOPlusAsset::NotifySettingsChanged()
@@ -12,8 +10,7 @@ void UNvidiaHBAOPlusAsset::NotifySettingsChanged()
 	SettingsChangedDelegate.Broadcast();
 }
 
-void UNvidiaHBAOPlusAsset::PostEditChangeProperty(
-	FPropertyChangedEvent& PropertyChangedEvent)
+void UNvidiaHBAOPlusAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	NotifySettingsChanged();

@@ -44,58 +44,34 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	bool bVisualizeAO = false;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Ambient Occlusion",
-		meta = (ClampMin = "0.01", UIMin = "0.1", UIMax = "8.0", Units = "m"))
+	UPROPERTY(EditAnywhere, Category = "Ambient Occlusion", meta = (ClampMin = "0.01", UIMin = "0.1", UIMax = "8.0", Units = "m"))
 	float Radius = 2.0f;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Ambient Occlusion",
-		meta = (ClampMin = "0.0", ClampMax = "0.5", UIMin = "0.0", UIMax = "0.5"))
+	UPROPERTY(EditAnywhere, Category = "Ambient Occlusion", meta = (ClampMin = "0.0", ClampMax = "0.5", UIMin = "0.0", UIMax = "0.5"))
 	float Bias = 0.1f;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Ambient Occlusion",
-		meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	UPROPERTY(EditAnywhere, Category = "Ambient Occlusion", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float SmallScaleAO = 1.0f;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Ambient Occlusion",
-		meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	UPROPERTY(EditAnywhere, Category = "Ambient Occlusion", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float LargeScaleAO = 1.0f;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Ambient Occlusion",
-		meta = (ClampMin = "1.0", ClampMax = "4.0"))
+	UPROPERTY(EditAnywhere, Category = "Ambient Occlusion", meta = (ClampMin = "1.0", ClampMax = "4.0"))
 	float PowerExponent = 2.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Quality")
 	ENvidiaHBAOPlusStepCount StepCount = ENvidiaHBAOPlusStepCount::Steps4;
 
 	UPROPERTY(EditAnywhere, Category = "Quality")
-	ENvidiaHBAOPlusDepthStorage DepthStorage =
-		ENvidiaHBAOPlusDepthStorage::FP16;
+	ENvidiaHBAOPlusDepthStorage DepthStorage = ENvidiaHBAOPlusDepthStorage::FP16;
 
 	UPROPERTY(EditAnywhere, Category = "Blur")
 	bool bEnableBlur = true;
 
 	UPROPERTY(EditAnywhere, Category = "Blur", meta = (EditCondition = "bEnableBlur"))
-	ENvidiaHBAOPlusBlurRadius BlurRadius =
-		ENvidiaHBAOPlusBlurRadius::Radius4;
+	ENvidiaHBAOPlusBlurRadius BlurRadius = ENvidiaHBAOPlusBlurRadius::Radius4;
 
-	UPROPERTY(
-		EditAnywhere,
-		Category = "Blur",
-		meta = (
-			EditCondition = "bEnableBlur",
-			ClampMin = "0.0",
-			UIMin = "0.0",
-			UIMax = "64.0"))
+	UPROPERTY(EditAnywhere, Category = "Blur", meta = (EditCondition = "bEnableBlur", ClampMin = "0.0", UIMin = "0.0", UIMax = "64.0"))
 	float BlurSharpness = 16.0f;
 
 #if WITH_EDITOR
@@ -107,8 +83,7 @@ public:
 	}
 
 	void NotifySettingsChanged();
-	virtual void PostEditChangeProperty(
-		FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 private:
 	FOnSettingsChanged SettingsChangedDelegate;

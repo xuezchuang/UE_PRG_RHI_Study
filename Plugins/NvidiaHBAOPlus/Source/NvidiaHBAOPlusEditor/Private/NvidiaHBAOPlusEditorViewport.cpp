@@ -16,34 +16,23 @@
 
 namespace NvidiaHBAOPlusEditorViewportLocals
 {
-	class SViewportToolbar final
-		: public SCommonEditorViewportToolbarBase
-	{
-	public:
-		SLATE_BEGIN_ARGS(SViewportToolbar)
-		{
-		}
-		SLATE_END_ARGS()
+class SViewportToolbar final : public SCommonEditorViewportToolbarBase
+{
+public:
+	SLATE_BEGIN_ARGS(SViewportToolbar) {}
+	SLATE_END_ARGS()
 
-		void Construct(
-			const FArguments& InArgs,
-			TSharedPtr<ICommonEditorViewportToolbarInfoProvider> InProvider)
-		{
-			SCommonEditorViewportToolbarBase::Construct(
-				SCommonEditorViewportToolbarBase::FArguments()
-					.AddRealtimeButton(false)
-					.PreviewProfileController(
-						MakeShared<FPreviewProfileController>()),
-				InProvider);
-		}
-	};
+	void Construct(const FArguments& InArgs, TSharedPtr<ICommonEditorViewportToolbarInfoProvider> InProvider)
+	{
+		SCommonEditorViewportToolbarBase::Construct(
+			SCommonEditorViewportToolbarBase::FArguments().AddRealtimeButton(false).PreviewProfileController(MakeShared<FPreviewProfileController>()), InProvider);
+	}
+};
 }
 
 SNvidiaHBAOPlusEditorViewport::SNvidiaHBAOPlusEditorViewport()
 {
-	PreviewScene =
-		MakeShared<FAdvancedPreviewScene>(
-			FPreviewScene::ConstructionValues());
+	PreviewScene = MakeShared<FAdvancedPreviewScene>(FPreviewScene::ConstructionValues());
 }
 
 SNvidiaHBAOPlusEditorViewport::~SNvidiaHBAOPlusEditorViewport()
@@ -58,8 +47,7 @@ SNvidiaHBAOPlusEditorViewport::~SNvidiaHBAOPlusEditorViewport()
 	PreviewActors.Reset();
 }
 
-void SNvidiaHBAOPlusEditorViewport::Construct(
-	const FArguments& InArgs)
+void SNvidiaHBAOPlusEditorViewport::Construct(const FArguments& InArgs)
 {
 	ToolkitWeak = InArgs._HBAOPlusEditorToolkit;
 	check(ToolkitWeak.IsValid());
@@ -68,29 +56,22 @@ void SNvidiaHBAOPlusEditorViewport::Construct(
 
 	PreviewScene->SetFloorVisibility(false);
 	BuildPreviewScene();
-	EditorViewportClient->MoveViewportCamera(
-		FVector(-480.0, -480.0, 320.0),
-		FRotator(-22.0f, 45.0f, 0.0f));
+	EditorViewportClient->MoveViewportCamera(FVector(-480.0, -480.0, 320.0), FRotator(-22.0f, 45.0f, 0.0f));
 }
 
-TSharedRef<SEditorViewport>
-SNvidiaHBAOPlusEditorViewport::GetViewportWidget()
+TSharedRef<SEditorViewport> SNvidiaHBAOPlusEditorViewport::GetViewportWidget()
 {
 	return SharedThis(this);
 }
 
-TSharedPtr<FExtender>
-SNvidiaHBAOPlusEditorViewport::GetExtenders() const
+TSharedPtr<FExtender> SNvidiaHBAOPlusEditorViewport::GetExtenders() const
 {
 	return MakeShared<FExtender>();
 }
 
-void SNvidiaHBAOPlusEditorViewport::OnFloatingButtonClicked()
-{
-}
+void SNvidiaHBAOPlusEditorViewport::OnFloatingButtonClicked() {}
 
-void SNvidiaHBAOPlusEditorViewport::AddReferencedObjects(
-	FReferenceCollector& Collector)
+void SNvidiaHBAOPlusEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	for (TObjectPtr<AActor>& Actor : PreviewActors)
 	{
@@ -103,91 +84,49 @@ FString SNvidiaHBAOPlusEditorViewport::GetReferencerName() const
 	return TEXT("SNvidiaHBAOPlusEditorViewport");
 }
 
-TSharedRef<FEditorViewportClient>
-SNvidiaHBAOPlusEditorViewport::MakeEditorViewportClient()
+TSharedRef<FEditorViewportClient> SNvidiaHBAOPlusEditorViewport::MakeEditorViewportClient()
 {
-	EditorViewportClient =
-		MakeShared<FNvidiaHBAOPlusEditorViewportClient>(
-			PreviewScene.Get(),
-			SharedThis(this));
+	EditorViewportClient = MakeShared<FNvidiaHBAOPlusEditorViewportClient>(PreviewScene.Get(), SharedThis(this));
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget>
-SNvidiaHBAOPlusEditorViewport::MakeViewportToolbar()
+TSharedPtr<SWidget> SNvidiaHBAOPlusEditorViewport::MakeViewportToolbar()
 {
-	return SNew(
-		NvidiaHBAOPlusEditorViewportLocals::SViewportToolbar,
-		SharedThis(this));
+	return SNew(NvidiaHBAOPlusEditorViewportLocals::SViewportToolbar, SharedThis(this));
 }
 
-void SNvidiaHBAOPlusEditorViewport::PopulateViewportOverlays(
-	TSharedRef<SOverlay> Overlay)
+void SNvidiaHBAOPlusEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 {
 	Overlay->AddSlot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Bottom)
-		.Padding(10.0f)
+	.HAlign(HAlign_Left)
+	.VAlign(VAlign_Bottom)
+	.Padding(10.0f)
+	[
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+		.Padding(FMargin(8.0f, 5.0f))
 		[
-			SNew(SBorder)
-				.BorderImage(
-					FAppStyle::GetBrush(
-						TEXT("ToolPanel.GroupBorder")))
-				.Padding(FMargin(8.0f, 5.0f))
-				[
-					SNew(STextBlock)
-						.Text_Lambda(
-							[]()
-							{
-								const FString Status =
-									INvidiaHBAOPlusModule::IsAvailable()
-									? INvidiaHBAOPlusModule::Get().
-										GetStatus()
-									: TEXT(
-										"Runtime module is unavailable");
-								return FText::FromString(
-									FString::Printf(
-										TEXT("NVIDIA HBAO+ | %s"),
-										*Status));
-							})
-				]
-		];
+			SNew(STextBlock)
+			.Text_Lambda([]()
+			{
+				const FString Status = INvidiaHBAOPlusModule::IsAvailable() ? INvidiaHBAOPlusModule::Get().GetStatus() : TEXT("Runtime module is unavailable");
+				return FText::FromString(FString::Printf(TEXT("NVIDIA HBAO+ | %s"), *Status));
+			})
+		]
+	];
 }
 
 void SNvidiaHBAOPlusEditorViewport::BuildPreviewScene()
 {
-	SpawnPreviewMesh(
-		TEXT("/Engine/BasicShapes/Plane.Plane"),
-		FTransform(
-			FRotator::ZeroRotator,
-			FVector::ZeroVector,
-			FVector(8.0, 8.0, 1.0)));
-	SpawnPreviewMesh(
-		TEXT("/Engine/BasicShapes/Cube.Cube"),
-		FTransform(
-			FRotator(0.0f, 15.0f, 0.0f),
-			FVector(0.0, 0.0, 50.0),
-			FVector(1.15, 1.15, 1.0)));
-	SpawnPreviewMesh(
-		TEXT("/Engine/BasicShapes/Sphere.Sphere"),
-		FTransform(
-			FRotator::ZeroRotator,
-			FVector(160.0, 30.0, 55.0),
-			FVector(1.1)));
-	SpawnPreviewMesh(
-		TEXT("/Engine/BasicShapes/Cube.Cube"),
-		FTransform(
-			FRotator(0.0f, -20.0f, 0.0f),
-			FVector(35.0, 170.0, 95.0),
-			FVector(0.65, 0.65, 1.9)));
+	SpawnPreviewMesh(TEXT("/Engine/BasicShapes/Plane.Plane"), FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(8.0, 8.0, 1.0)));
+	SpawnPreviewMesh(TEXT("/Engine/BasicShapes/Cube.Cube"), FTransform(FRotator(0.0f, 15.0f, 0.0f), FVector(0.0, 0.0, 50.0), FVector(1.15, 1.15, 1.0)));
+	SpawnPreviewMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FTransform(FRotator::ZeroRotator, FVector(160.0, 30.0, 55.0), FVector(1.1)));
+	SpawnPreviewMesh(TEXT("/Engine/BasicShapes/Cube.Cube"), FTransform(FRotator(0.0f, -20.0f, 0.0f), FVector(35.0, 170.0, 95.0), FVector(0.65, 0.65, 1.9)));
 }
 
-AActor* SNvidiaHBAOPlusEditorViewport::SpawnPreviewMesh(
-	const TCHAR* MeshPath,
-	const FTransform& Transform)
+AActor* SNvidiaHBAOPlusEditorViewport::SpawnPreviewMesh(const TCHAR* MeshPath, const FTransform& Transform)
 {
-	UStaticMesh* StaticMesh =
-		LoadObject<UStaticMesh>(nullptr, MeshPath);
+	UStaticMesh* StaticMesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
 	if (StaticMesh == nullptr || PreviewScene->GetWorld() == nullptr)
 	{
 		return nullptr;
@@ -195,18 +134,13 @@ AActor* SNvidiaHBAOPlusEditorViewport::SpawnPreviewMesh(
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.ObjectFlags = RF_Transient;
-	AStaticMeshActor* Actor =
-		PreviewScene->GetWorld()->SpawnActor<AStaticMeshActor>(
-			AStaticMeshActor::StaticClass(),
-			Transform,
-			SpawnParameters);
+	AStaticMeshActor* Actor = PreviewScene->GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Transform, SpawnParameters);
 	if (Actor == nullptr)
 	{
 		return nullptr;
 	}
 
-	UStaticMeshComponent* MeshComponent =
-		Actor->GetStaticMeshComponent();
+	UStaticMeshComponent* MeshComponent = Actor->GetStaticMeshComponent();
 	MeshComponent->SetMobility(EComponentMobility::Movable);
 	MeshComponent->SetStaticMesh(StaticMesh);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -214,14 +148,8 @@ AActor* SNvidiaHBAOPlusEditorViewport::SpawnPreviewMesh(
 	return Actor;
 }
 
-FNvidiaHBAOPlusEditorViewportClient::
-	FNvidiaHBAOPlusEditorViewportClient(
-		FPreviewScene* InPreviewScene,
-		const TWeakPtr<SEditorViewport>& InViewportWidget)
-	: FEditorViewportClient(
-		nullptr,
-		InPreviewScene,
-		InViewportWidget)
+FNvidiaHBAOPlusEditorViewportClient::FNvidiaHBAOPlusEditorViewportClient(FPreviewScene* InPreviewScene, const TWeakPtr<SEditorViewport>& InViewportWidget)
+	: FEditorViewportClient(nullptr, InPreviewScene, InViewportWidget)
 {
 	bSetListenerPosition = false;
 	SetRealtime(true);
@@ -233,7 +161,5 @@ FNvidiaHBAOPlusEditorViewportClient::
 void FNvidiaHBAOPlusEditorViewportClient::Tick(float DeltaSeconds)
 {
 	FEditorViewportClient::Tick(DeltaSeconds);
-	PreviewScene->GetWorld()->Tick(
-		IsRealtime() ? LEVELTICK_All : LEVELTICK_TimeOnly,
-		DeltaSeconds);
+	PreviewScene->GetWorld()->Tick(IsRealtime() ? LEVELTICK_All : LEVELTICK_TimeOnly, DeltaSeconds);
 }
