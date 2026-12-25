@@ -10,7 +10,7 @@ This repository is a systematic Unreal Engine source-analysis and RHI learning w
 - Source modules: `Source/`
 - RHI and rendering experiments: `Plugins/`, especially `TPViewport` and `D3D12RHIAccess`
 - Learning website: `docs/render-notes-site/`
-- Learning progress ledger: opt-in only; do not create or update unless explicitly requested
+- Learning plan and progress: `LEARNING_PLAN.md` (roadmap + dashboard) and `learning/<topic>.md` (per-topic process records); write only when the user says "更新"
 - Existing markdown source notes: `D:\ue\UERenderNotes`
 - Unreal Engine source checkout: `D:\UnrealEngine`
 - Graph bookmarks (call-chain graph JSON): `graph-bookmarks.json` (local root mappings in `.vs\graph-bookmarks.local.json`)
@@ -66,6 +66,11 @@ Do not force unrelated UE questions through the material-preview route below. Us
 
 ## Learning Progress Notes (Opt-in)
 
+The study roadmap and dashboard live in `LEARNING_PLAN.md`; each started topic has its own process record in `learning/<topic>.md`. Read the plan's dashboard when resuming across conversations or when asked "what next". Its section 1 holds the update procedure, section 5 the knowledge points and source anchors per stage, section 6 the topic-file template.
+
+- Write to these files only when the user says "更新" (or otherwise explicitly asks). One update: append a dated entry to the current topic's 过程记录, change the knowledge-point statuses, update the dashboard row, and move `进行中` to the next topic when one is finished.
+- Create a topic file only when that topic starts; knowledge-point definitions and anchors stay in the plan, the topic file records status and process.
+
 Do not create or update a mastery ledger or durable research note for ordinary UE questions. Answer directly in chat; write notes only when the user explicitly asks.
 
 ### Two axes, never conflate them
@@ -81,14 +86,15 @@ Explaining something well does not raise mastery. If the restatement is partial 
 
 ### Entry contract
 
-- The summary table is the dashboard; each row's detail section is authoritative. Update both in the same edit.
-- Each detail section keeps: 范围 (one line for what the chain covers), 已确认理解 (with evidence), 校准问题 (a question that separates L2 from L3), 卡点/存疑, 关联.
+- The table in `LEARNING_PLAN.md` is the dashboard; each topic file in `learning/` is authoritative for that topic. Update both in the same edit.
+- Each topic file keeps: 范围 (one line for what the chain covers), 知识点清单, 已确认理解 (with evidence), 校准问题 (a question that separates L2 from L3), 卡点/存疑, 关联, 过程记录.
+- When the user only says they understood ("懂了 / 讲明白了"), mark the point `☑（自评）` and cap topic mastery at `L2（自评）`; L3/L4 need the evidence listed under "Two axes".
 - Keep exactly one topic marked `进行中` so a new session can resume without re-asking.
-- Keep the file scannable; long explanations belong in the blog post, not here.
+- Keep the files scannable; long explanations belong in the blog post, not here.
 
 ### Answering "what next"
 
-Answer the user's current UE question directly from the source and current conversation. Do not consult or update a progress ledger unless the user asks.
+For "what next" or when resuming, read the dashboard in `LEARNING_PLAN.md` and continue from the `进行中` topic. For any other UE question, answer directly from the source and current conversation without consulting the plan, and never update it unless the user says "更新".
 
 ## Current Confirmed Study Topic
 
